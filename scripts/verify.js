@@ -5556,9 +5556,9 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
     // 6. The page's own keys from 720px (1 Dec 2026). The page does not scroll there, so Page Down and the rest, pressed with
     // nothing focused, give focus to the column under the pointer and the browser scrolls it: over the grid, the grid; over the
     // list, the list; over neither (the pointer on the intro), the grid. Page Down, Page Up, End, Home, the two arrows and the
-    // space bar each move the column as the browser does, over the grid and over the list, each pressed with nothing focused
+    // space bar, and Shift with the space bar (up), each move the column as the browser does, over the grid and over the list, each pressed with nothing focused
     // (a column that a key is to move up or home is first scrolled halfway by the page itself, which focuses nothing); with
-    // ctrl, alt or the command key the same keys move no focus and scroll nothing (at 1366 × 710). The column that takes focus shows no ring, and no column is a
+    // ctrl, alt, the command key or shift (but for Shift with the space bar) the keys move no focus and scroll nothing (at 1366 × 710). The column that takes focus shows no ring, and no column is a
     // tab stop: the tab order is the page's links and buttons, as before. A key meant for a focused link or button is left to it:
     // with focus on a title, Page Down leaves focus there and the grid where it was; with focus on a tag, the space bar presses
     // the tag (it filters) and scrolls neither column. Below 720px a key leaves focus where it was and the page scrolls.
@@ -5589,7 +5589,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const before = els.map(e => e.scrollTop);
             return new Promise(r => setTimeout(() => r(els.every((e, i) => e.scrollTop === before[i])), 200));
         }, null, { timeout: 5000 }).catch(() => {});
-        const UP = ['PageUp', 'Home', 'ArrowUp'];
+        const UP = ['PageUp', 'Home', 'ArrowUp', 'Shift+Space'];
         const press = async (key, x, y, column) => {
             await home();
             await page.mouse.move(x, y);
@@ -5607,7 +5607,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             return { grid: c(document.querySelector('project-index .scroll')), list: c(document.querySelector('project-index .rows')), intro: { x: 200, y: 10 } };
         }); })();
         const got = {};
-        const KEYS = ['PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp', ' '];
+        const KEYS = ['PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp', ' ', 'Shift+Space'];
         for (const where of ['grid', 'list']) for (const key of KEYS) got[`${where} ${key}`] = await press(key, geo[where].x, geo[where].y, where);
         got['intro PageDown'] = await press('PageDown', geo.intro.x, geo.intro.y, 'grid');
         const wrong = [];
@@ -5619,8 +5619,9 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const moved = key === 'Home' ? at[column] === 0 : key === 'End' ? Math.abs(at[column] - end) <= 1 : UP.includes(key) ? at[column] < at.from : at[column] > at.from;
             if (at.focusBefore !== 'body' || at.focus !== column || !moved || at[other] !== 0 || at.ring !== 'none') wrong.push(`${name}: ${JSON.stringify(at)}`);
         }
-        // With a modifier the keys are not the columns': nothing takes focus and nothing scrolls.
-        for (const mod of ['Control', 'Alt', 'Meta']) {
+        // With a modifier the keys are not the columns': nothing takes focus and nothing scrolls. Shift too, but for the space
+        // bar: Shift with the space bar pages up, as the browser's own does in a column that has focus.
+        for (const mod of ['Control', 'Alt', 'Meta', 'Shift']) {
             for (const key of ['End', 'PageDown']) {
                 await home();
                 await page.mouse.move(geo.grid.x, geo.grid.y);
@@ -5630,7 +5631,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 if (at.focus !== 'body' || at.grid !== 0 || at.list !== 0 || new URL(page.url()).pathname !== '/') wrong.push(`${mod}+${key}: ${JSON.stringify(at)} at ${page.url()}`);
             }
         }
-        check(`6. from 720px with nothing focused, Page Down, Page Up, End, Home, the two arrows and the space bar scroll the column under the pointer (over the grid, over the list; over the intro, the grid), which takes focus without a ring; with ctrl, alt or the command key they move no focus and scroll nothing (1366 × 710: ${Object.keys(got).length + 6} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
+        check(`6. from 720px with nothing focused, Page Down, Page Up, End, Home, the two arrows, the space bar and Shift with the space bar (up) scroll the column under the pointer (over the grid, over the list; over the intro, the grid), which takes focus without a ring; with ctrl, alt, the command key or shift, End and Page Down move no focus and scroll nothing (1366 × 710: ${Object.keys(got).length + 8} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
 
         // A focused title keeps the key; a focused tag takes the space bar and filters, and neither column moves.
         await home();

@@ -123,10 +123,11 @@ class ProjectIndex extends BaseComponent {
 
     // From 720px the page does not scroll, so a key that scrolls, pressed with nothing focused, moved nothing: it now
     // gives focus to the column under the pointer (the thumbnails' when the pointer is over neither and neither has
-    // focus) and leaves the scrolling to the browser, with its own steps. A key meant for a link or a button, a key with
-    // a modifier, and every key below 720px are left alone.
+    // focus) and leaves the scrolling to the browser, with its own steps: Shift with the space bar too, which pages up. A
+    // key meant for a link or a button, any other key with shift, ctrl, alt or the command key, and every key below 720px
+    // are left alone.
     key(e) {
-        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !SCROLL_KEYS.has(e.key)) return;
+        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !SCROLL_KEYS.has(e.key) || (e.shiftKey && e.key !== ' ')) return;
         if (!matchMedia('(min-width: 720px)').matches) return;
         const columns = [...this.querySelectorAll(':scope > section > :is(.scroll, .rows)')];
         const active = document.activeElement;
