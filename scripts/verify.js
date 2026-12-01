@@ -2131,6 +2131,206 @@ try {
         const returned = await page.evaluate(() => ({ url: location.search, rows: document.querySelectorAll('project-index .row').length }));
         check('2. the project page\'s Back link keeps the filter', leaving === tagged(tagA).length && returned.url === `?filter=${encodeURIComponent(tagA)}` && returned.rows === tagged(tagA).length, `${leaving} rows when the project was opened; back on the home page: ${JSON.stringify(returned)}; wanted ${tagged(tagA).length} rows`);
 
+        // The list comes back to its place after `back` (1 Dec 2026, the owner: "it just feels right now like going from project
+        // list to project detail takes awhile / is a lot of hunt-and-peck work", and on the plan: the list restored where it was
+        // left). When a project is opened from the home page, the two columns' places (below 720px the window's) are kept for
+        // the tab; reached again by a project page's link (`back`), the page has its filter and its places back, at once, and the
+        // project the visitor came back from (the referrer: after `next` the project last seen) in view in both columns and
+        // highlighted until the pointer moves. A reload, a page reached from elsewhere and a later plain visit start at the top.
+        // The browser's Back that loads the page again (not from its cache) brings back the two columns.
+        {
+            const errors = [];
+            const ctx = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1366, height: 710 } });
+            const p = await ctx.newPage();
+            p.on('pageerror', e => errors.push(e.message));
+            await p.addInitScript(() => {
+                window.__scrolls = [];
+                addEventListener('scroll', (e) => {
+                    const t = e.target === document ? 'window' : e.target.classList?.contains('scroll') ? 'grid' : e.target.classList?.contains('rows') ? 'list' : '';
+                    if (t) window.__scrolls.push([t, t === 'window' ? scrollY : e.target.scrollTop]);
+                }, true);
+                // What the returning load changes in the index, from its first class definition (as the zero-mutation check).
+                const records = [];
+                const watch = new MutationObserver(r => records.push(...r));
+                const define = customElements.define.bind(customElements);
+                customElements.define = (...args) => { watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); return define(...args); };
+                window.__muts = () => { records.push(...watch.takeRecords()); return records.splice(0).filter(m => (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('project-index')).map(m => `${m.type} ${m.target.nodeName}${m.target.id ? `#${m.target.id}` : ''}${m.attributeName ? ` [${m.attributeName}]` : ''}`); };
+            });
+            const ready = async (filtered = false) => {
+                await p.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                if (filtered) await p.waitForFunction(() => document.querySelector('project-index .tag.on') !== null, null, { timeout: 10000 }).catch(() => {});
+            };
+            const read = () => p.evaluate(() => {
+                const g = document.querySelector('project-index .scroll');
+                const l = document.querySelector('project-index .rows');
+                const inView = (el, sc) => { if (!el) return false; const v = sc.getBoundingClientRect(); const b = el.getBoundingClientRect(); return b.top >= v.top - 0.5 && b.bottom <= v.top + sc.clientHeight + 0.5; };
+                const on = [...document.querySelectorAll('project-index .on:is(.row, .cell)')].map(e => e.id).sort().join();
+                const slug = document.querySelector('project-index .row.on')?.dataset.slug;
+                return {
+                    search: location.search, grid: g.scrollTop, list: l.scrollTop, y: scrollY, on,
+                    seen: slug ? [inView(document.querySelector(`#cell-${CSS.escape(slug)} .box`), g), inView(document.getElementById(`row-${slug}`), l)] : null,
+                    scrolls: window.__scrolls.splice(0),
+                };
+            });
+            const wrong = [];
+            const want = (name, ok, got) => { if (!ok) wrong.push(`${name}: ${JSON.stringify(got)}`); };
+            // From a thumbnail far down, with a filter on and both columns scrolled.
+            await p.goto(`${base}/`);
+            await ready();
+            await p.click(`project-index .tag[data-tag="${tagA}"]`);
+            await p.waitForFunction(() => location.search !== '');
+            const left = await p.evaluate(() => {
+                const g = document.querySelector('project-index .scroll');
+                const l = document.querySelector('project-index .rows');
+                g.scrollTop = g.scrollHeight;
+                l.scrollTop = l.scrollHeight;
+                const v = g.getBoundingClientRect();
+                const c = [...document.querySelectorAll('project-index .cell')].filter(x => x.querySelector('.box')).filter(x => { const b = x.getBoundingClientRect(); return b.top >= v.top && b.bottom <= v.bottom; }).at(-1);
+                return { grid: g.scrollTop, list: l.scrollTop, slug: c.dataset.slug, gridMax: g.scrollHeight - g.clientHeight };
+            });
+            await p.click(`#cell-${left.slug} .box`);
+            await p.waitForURL(/\/projects\/.+\//);
+            await p.click('.back a');
+            await ready(true);
+            const back = await read();
+            const both = [`cell-${left.slug}`, `row-${left.slug}`].join();
+            want('from a thumbnail, with a filter', back.search === `?filter=${encodeURIComponent(tagA)}` && Math.abs(back.grid - left.grid) < 1 && Math.abs(back.list - left.list) < 1 && back.on === both && back.seen?.every(Boolean) && left.grid > 0, { left, back });
+            // The highlight stays while the pointer stands still, and moves to the row the pointer moves onto.
+            const other = await p.evaluate((s) => { const r = [...document.querySelectorAll('project-index .row')].find(x => x.dataset.slug !== s && x.getBoundingClientRect().top > document.querySelector('project-index .rows').getBoundingClientRect().top); const b = r.getBoundingClientRect(); return { slug: r.dataset.slug, x: b.left + 4, y: b.top + b.height / 2 }; }, left.slug);
+            await p.mouse.move(other.x, other.y, { steps: 3 });
+            await p.waitForFunction((s) => document.getElementById(`row-${s}`)?.classList.contains('on'), other.slug, { timeout: 5000 }).catch(() => {});
+            const moved = await read();
+            want('a pointer movement onto another row', moved.on === [`cell-${other.slug}`, `row-${other.slug}`].join(), moved);
+            await p.mouse.move(1, 1);
+            // From a row's date, no filter; the returning load changes the classes of that row and that cell and nothing else.
+            await p.goto(`${base}/`);
+            await ready();
+            const dated = await p.evaluate(() => {
+                const l = document.querySelector('project-index .rows');
+                l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2);
+                const v = l.getBoundingClientRect();
+                const r = [...document.querySelectorAll('project-index .row:not(.child)')].filter(x => { const b = x.getBoundingClientRect(); return b.top >= v.top && b.bottom <= v.bottom; }).at(-2);
+                const d = r.querySelector('.years').getBoundingClientRect();
+                return { slug: r.dataset.slug, x: d.left + 2, y: d.top + d.height / 2, list: l.scrollTop };
+            });
+            await p.mouse.click(dated.x, dated.y);
+            await p.waitForURL(/\/projects\/.+\//);
+            await p.mouse.move(1, 1);
+            await p.click('.back a');
+            await ready();
+            await p.waitForFunction((s) => document.getElementById(`row-${s}`)?.classList.contains('on'), dated.slug, { timeout: 5000 }).catch(() => {});
+            const fromDate = await read();
+            const muts = await p.evaluate(() => window.__muts());
+            want('from a row\'s date', fromDate.search === '' && Math.abs(fromDate.list - dated.list) < 1 && fromDate.on === [`cell-${dated.slug}`, `row-${dated.slug}`].join() && fromDate.seen?.every(Boolean), { dated, fromDate });
+            want('the returning load changes only the classes of that row and that cell', muts.length === 2 && muts.includes(`attributes LI#row-${dated.slug} [class]`) && muts.includes(`attributes A#cell-${dated.slug} [class]`), muts);
+            // After `next` on the project page, `back` brings the project last seen into view, highlighted.
+            await p.goto(`${base}/`);
+            await ready();
+            const first = await p.evaluate(() => { const g = document.querySelector('project-index .scroll'); g.scrollTop = 0; return document.querySelector('project-index .cell').dataset.slug; });
+            await p.click(`#cell-${first} .box`);
+            await p.waitForURL(/\/projects\/.+\//);
+            const seenLast = await p.evaluate(() => document.querySelector('.neighbours .next')?.getAttribute('href'));
+            let viaNext = null;
+            if (seenLast) {
+                await p.evaluate(() => document.querySelector('.neighbours .next').click());
+                await p.waitForURL(`${base}${seenLast}`);
+                await p.evaluate(() => document.querySelector('.back a').click());
+                await ready();
+                const s = seenLast.split('/')[2];
+                await p.waitForFunction((x) => document.getElementById(`row-${x}`)?.classList.contains('on'), s, { timeout: 5000 }).catch(() => {});
+                viaNext = await read();
+                want('after next, the project last seen', viaNext.on === [`cell-${s}`, `row-${s}`].join() && viaNext.seen?.every(Boolean), viaNext);
+            } else want('after next', false, 'the first project has no next');
+            // A reload restores nothing; nor does a later plain visit; nor a page reached from About.
+            const plain = async (name, go) => {
+                await p.goto(`${base}/`);
+                await ready();
+                await p.evaluate(() => { document.querySelector('project-index .scroll').scrollTop = 600; document.querySelector('project-index .rows').scrollTop = 60; });
+                await p.click('project-index .row .title');
+                await p.waitForURL(/\/projects\/.+\//);
+                await go();
+                await ready();
+                await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                const at = await read();
+                want(name, at.grid === 0 && at.list === 0 && at.on === '', at);
+            };
+            await plain('a later plain visit', () => p.goto(`${base}/`));
+            await plain('from About', async () => { await p.goto(`${base}/info/`); await p.click('.back a'); await p.waitForURL(`${base}/`); });
+            await plain('a reload after the return', async () => { await p.click('.back a'); await ready(); await p.reload(); });
+            // The browser's Back that loads the page again (its back/forward cache refused, by an unload listener the check adds):
+            // the two columns come back.
+            await p.goto(`${base}/`);
+            await ready();
+            await p.evaluate(() => addEventListener('unload', () => {}));
+            const kept = await p.evaluate(() => { const g = document.querySelector('project-index .scroll'); const l = document.querySelector('project-index .rows'); g.scrollTop = 900; l.scrollTop = 80; return { grid: g.scrollTop, list: l.scrollTop }; });
+            await p.click('project-index .row:nth-child(10) .title');
+            await p.waitForURL(/\/projects\/.+\//);
+            await p.goBack();
+            await ready();
+            const again = await read();
+            const reloaded = await p.evaluate(() => performance.getEntriesByType('navigation')[0]?.type);
+            want('the browser\'s Back without its cache', reloaded === 'back_forward' && Math.abs(again.grid - kept.grid) < 1 && Math.abs(again.list - kept.list) < 1, { kept, again, reloaded });
+            await ctx.close();
+            // Below 720px the window comes back to where it was, at once (every scroll event of the window at that place).
+            const phone = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 } });
+            const q = await phone.newPage();
+            await q.addInitScript(() => { window.__ys = []; addEventListener('scroll', () => window.__ys.push(scrollY)); });
+            await q.goto(`${base}/`);
+            await q.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const y0 = await q.evaluate(() => { const c = document.querySelectorAll('project-index .cell')[6]; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 100, behavior: 'instant' }); return { y: scrollY, slug: c.dataset.slug }; });
+            await q.click(`#cell-${y0.slug} .box`);
+            await q.waitForURL(/\/projects\/.+\//);
+            await q.click('.back a');
+            await q.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const y1 = await q.evaluate(() => ({ y: scrollY, ys: [...window.__ys] }));
+            await phone.close();
+            want('at 390 × 844 the window, at once', Math.abs(y1.y - y0.y) < 1 && y0.y > 0 && y1.ys.every(v => Math.abs(v - y0.y) < 1), { y0, y1 });
+            check('2. after `back` from a project page the home page is where it was left: its filter, both columns where they were (below 720px the window), at once; the project come back from (after `next`, the one last seen) in view in both columns and highlighted until the pointer moves onto another row, the only change the classes of its row and cell; a reload, a visit from About and a later plain visit start at the top; the browser\'s Back without its cache brings the two columns back (1366 × 710, 390 × 844)',
+                wrong.length === 0 && errors.length === 0, `${wrong.slice(0, 3).join(' | ')} ${errors.join('; ')}`);
+
+            // The browser's own Back from its back/forward cache still brings the page back as it was, with nothing run again.
+            // Playwright turns that cache off (--disable-back-forward-cache) and the headless shell has none; the full Chromium
+            // build has it once the flag is left out. Without that build (or with CHROMIUM_PATH) the check is skipped.
+            let full = null;
+            try { full = process.env.CHROMIUM_PATH ? null : await chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] }); } catch { full = null; }
+            if (!full) check('2. the browser\'s Back from its back/forward cache: ok (no full Chromium build to drive that cache; the check was skipped)', true);
+            else {
+                const fp = await full.newPage({ viewport: { width: 1366, height: 710 } });
+                await fp.addInitScript(() => {
+                    window.__shows = [];
+                    addEventListener('pageshow', e => window.__shows.push(e.persisted));
+                    window.__defines = 0;
+                    const define = customElements.define.bind(customElements);
+                    customElements.define = (...args) => { window.__defines++; return define(...args); };
+                });
+                await fp.goto(`${base}/`);
+                await fp.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                await fp.mouse.move(1, 1);
+                const before = await fp.evaluate(() => {
+                    window.__marker = true;
+                    const g = document.querySelector('project-index .scroll');
+                    const l = document.querySelector('project-index .rows');
+                    g.scrollTop = 700;
+                    l.scrollTop = 40;
+                    window.__watch = new MutationObserver(() => {});
+                    window.__watch.observe(document.querySelector('project-index'), { subtree: true, attributes: true, childList: true, characterData: true });
+                    return { grid: g.scrollTop, list: l.scrollTop };
+                });
+                await fp.evaluate(() => document.querySelector('project-index .row:nth-child(10) .title').click());
+                await fp.waitForURL(/\/projects\/.+\//);
+                await fp.goBack({ waitUntil: 'commit' });
+                await fp.waitForFunction(() => window.__shows?.length === 2, null, { timeout: 10000 }).catch(() => {});
+                const after = await fp.evaluate(() => ({
+                    marker: window.__marker === true, shows: window.__shows, defines: window.__defines,
+                    grid: document.querySelector('project-index .scroll').scrollTop, list: document.querySelector('project-index .rows').scrollTop,
+                    changed: window.__watch.takeRecords().length,
+                }));
+                await full.close();
+                check('2. the browser\'s Back restores the home page from its back/forward cache (full Chromium build): the same document, both columns where they were, the component not defined again and nothing in it changed',
+                    after.marker && JSON.stringify(after.shows) === '[false,true]' && after.defines === 1 && after.grid === before.grid && after.list === before.list && after.changed === 0, JSON.stringify({ before, after }));
+            }
+        }
+
         // The whole row opens its project (the owner, 1 Dec 2026: "the entire row should be clickable (year, arrow, title).
         // the tags should still function as tags", and on the plan: "right click open in new tab is important. maybe the
         // link stays a link, and just the areas around it have the click handler"). The title stays the row's one link;

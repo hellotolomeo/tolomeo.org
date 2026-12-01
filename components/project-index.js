@@ -94,9 +94,15 @@ class ProjectIndex extends BaseComponent {
         // ?filter= in the URL wins (unknown tags are dropped from it); else the filter a
         // project page's index link brings back; else nothing.
         const named = new URLSearchParams(location.search).has('filter');
-        const filter = named ? this.fromUrl() : this.returning();
+        const back = this.returning();
+        const place = take();
+        const filter = named ? this.fromUrl() : back.filter;
         if (filter.length || named) this.go(filter, 'replace');
         else remember([]);
+        // The places the visitor left from, used once: after a followed link from a project page, with the project they
+        // came back from; after the browser's Back that loads this page again (not from its cache), the two columns alone.
+        if (place && back.from !== null) this.restore(place, back.from);
+        else if (place && back.nav === 'back_forward') this.restore(place, null);
     }
 
     onDisconnected() {
@@ -121,8 +127,13 @@ class ProjectIndex extends BaseComponent {
             else if (matchMedia('(max-width: 719.98px)').matches) window.scrollBy({ top: tag.getBoundingClientRect().top - top, behavior: 'instant' });
             return;
         }
-        // Leaving for a project page: remember the filter, so its "back" link can bring it back.
-        if (e.target.closest('a[href^="/projects/"]')) { remember(this.state.filter); return; }
+        // Leaving for a project page: remember the filter, so its "back" link can bring it back, and, when this page is
+        // left (a plain click), where its columns are.
+        if (e.target.closest('a[href^="/projects/"]')) {
+            remember(this.state.filter);
+            if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) this.leave(slugOf(e.target));
+            return;
+        }
         this.follow(e);
     }
 
@@ -236,6 +247,39 @@ class ProjectIndex extends BaseComponent {
         return true;
     }
 
+    // Where this page is, kept when a project is opened from it: both columns, the window, and the project opened.
+    leave(slug) {
+        const [grid, list] = [':scope > .images > .scroll', ':scope > .index > .rows'].map(s => this.querySelector(s)?.scrollTop ?? 0);
+        keep({ grid, list, y: scrollY, slug });
+    }
+
+    // Put the page back where it was left, at once. With `slug` (the project the visitor came back from, '' for none
+    // known), that project's thumbnail and row are then brought into view, and highlighted where the device can hover,
+    // until the pointer next moves; below 720px the window goes to its thumbnail instead when it is another project than
+    // the one that was opened. Without `slug` (null) only the two columns.
+    restore(place, slug) {
+        const wide = matchMedia('(min-width: 720px)').matches;
+        if (wide) {
+            this.querySelector(':scope > .images > .scroll')?.scrollTo({ top: place.grid, behavior: 'instant' });
+            this.querySelector(':scope > .index > .rows')?.scrollTo({ top: place.list, behavior: 'instant' });
+        } else if (slug !== null) {
+            window.scrollTo({ top: place.y, behavior: 'instant' });
+        }
+        if (!slug || !this.state.projects.some(p => p.slug === slug) || !document.getElementById(`row-${slug}`)) return;
+        this.held = true;
+        if (!wide) {
+            const cell = document.getElementById(`cell-${slug}`);
+            if (slug !== place.slug && cell) {
+                const box = cell.getBoundingClientRect();
+                if (box.top < 0 || box.bottom > innerHeight) window.scrollTo({ top: scrollY + (box.top < 0 || box.height > innerHeight ? box.top : box.bottom - innerHeight), behavior: 'instant' });
+            }
+            return;
+        }
+        this.reveal(slug, 'cell', 'instant');
+        this.reveal(slug, 'row', 'instant');
+        if (matchMedia('(hover: hover)').matches) this.pointAt(slug);
+    }
+
     // Apply a filter: the URL first, then state.
     go(filter, how) {
         this.unrest();
@@ -261,15 +305,18 @@ class ProjectIndex extends BaseComponent {
         return [...new Set(raw.split(',').map(t => t.trim()).filter(t => known.has(t)))];
     }
 
-    // Arriving from a project page by following its link (not a reload, not back/forward):
-    // the filter that was active when the project was opened.
+    // How this page was reached: `nav`, the navigation's type; arriving from a project page by following its link (not a
+    // reload, not back/forward), `from` is that project ('' if its address names none) and `filter` the filter that was
+    // active when the project was opened; otherwise `from` is null and `filter` empty.
     returning() {
         const nav = performance.getEntriesByType('navigation')[0]?.type ?? 'navigate';
         const from = document.referrer ? new URL(document.referrer) : null;
-        const stored = recall();
-        if (nav !== 'navigate' || from?.origin !== location.origin || !/^\/projects\/[^/]+\/$/.test(from.pathname)) return [];
+        const project = from?.pathname.match(/^\/projects\/([^/]+)\/$/);
+        if (nav !== 'navigate' || from?.origin !== location.origin || !project) return { nav, from: null, filter: [] };
         const known = new Set(this.state.projects.flatMap(p => p.tags));
-        return stored.filter(t => known.has(t));
+        let slug = '';
+        try { slug = decodeURIComponent(project[1]); } catch { /* an address that names no project */ }
+        return { nav, from: slug, filter: recall().filter(t => known.has(t)) };
     }
 }
 
@@ -294,6 +341,19 @@ const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowUp', 'Ar
 const KEY = 'tolomeo:filter';
 function remember(filter) {
     try { sessionStorage.setItem(KEY, JSON.stringify(filter)); } catch { /* storage unavailable: nothing to bring back */ }
+}
+// Where the page was left (leave()), for one load: take() hands it over and forgets it, whatever the load is.
+const PLACE = 'tolomeo:place';
+function keep(place) {
+    try { sessionStorage.setItem(PLACE, JSON.stringify(place)); } catch { /* storage unavailable: nothing comes back */ }
+}
+function take() {
+    try {
+        const value = JSON.parse(sessionStorage.getItem(PLACE) ?? 'null');
+        sessionStorage.removeItem(PLACE);
+        const n = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
+        return value && typeof value === 'object' ? { grid: n(value.grid), list: n(value.list), y: n(value.y), slug: String(value.slug ?? '') } : null;
+    } catch { return null; }
 }
 function recall() {
     try {
