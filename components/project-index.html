@@ -2,11 +2,12 @@
 {#- Below 720px the grid is one column over the list, and `.name` (the title under its thumbnail) shows only there. -#}
 {#- `.head` is the strip over the list, shown from 720px: the words "Projects" and "tags" over the titles' and the types' column. It is laid out as a row is (an empty date cell, which carries the same unseen text as every row's and so has the date column's width, then `.what` with its two columns), so each word starts where its column starts, whatever the dates and the filter. -#}
 {#- A row is date | title | type. A sub-project's row (`child`) prints no date (`listYears` is empty for it); the stylesheet indents its title and sets it Light. From 720px up `.clip` is a column one line tall that cuts its text, and `.line` is the text, which slides while the row is pointed at; below 720px neither makes a box of its own. -#}
+{#- From 720px each column scrolls on its own with the browser's own scroll bar: `.scroll` and `.rows` take focus from the script only (tabindex -1: no tab stop), so that the page's keys scroll the column under the pointer. -#}
 {#- `shown` and `hover` exist only in the browser; the server renders every project with nothing pointed at. `hover` puts `on` on the row and on the cell of one project: pointing at either, or focus in either, highlights both. -#}
 {% set shown = shown | default(projects) %}
 {% set hover = hover | default('') %}
 <section class="images" aria-label="Project images">
-<div class="scroll"><div class="grid">
+<div class="scroll" tabindex="-1"><div class="grid">
 {% for p in shown %}
 <a
   id="cell-{{ p.slug }}"
@@ -32,11 +33,10 @@
 ></picture>{% endif %}<span class="name">{{ p.title }}</span></a>
 {% endfor %}
 </div></div>
-<div class="track" aria-hidden="true"><span class="thumb"></span></div>
 </section>
 <section class="index" aria-label="Index">
 <div class="head"><span class="years"></span><span class="what"><span class="title">Projects</span><span class="tags">tags</span></span></div>
-<ul class="rows">
+<ul class="rows" tabindex="-1">
 {% for p in shown %}
 <li
   id="row-{{ p.slug }}"
@@ -51,5 +51,4 @@
 >{{ t }}</button>{% if not loop.last %}, {% endif %}{% endfor %}</span></span>{% endif %}</span></li>
 {% endfor %}
 </ul>
-<div class="track" aria-hidden="true"><span class="thumb"></span></div>
 </section>

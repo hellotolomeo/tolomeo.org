@@ -37,11 +37,11 @@ JavaScript, tag filtering, every address a built page points at, project URLs an
 information in place on the right, nothing snapping, the words "previous" and "next" in the window's
 corners; below 900px one column that snaps from set to set and then to the information), the double
 click that opens a picture, the About and Collaborations pages, 390px width, the CMS fields, the home
-page (its intro, the index that fills the window from 720px, a thumbnail and its row highlighted
-together, a row that opens its project from its date and its title's column, the list's three
-one-line columns, where text too long for a column is cut with a fade and slides while its row is
-pointed at, the one-column layout below 720px), zero DOM mutations on first render, no console
-errors). About 3½ minutes.
+page (its intro, the index that fills the window from 720px, the columns' own scroll bars and
+keys, a thumbnail and its row highlighted together, a row that opens its project from its date and
+its title's column, the list's three one-line columns, where text too long for a column is cut with
+a fade and slides while its row is pointed at, the one-column layout below 720px), zero DOM
+mutations on first render, no console errors). About 4 minutes.
 Two behaviours of a page with several photo sets (a later set's chevron; a click on one set's photo
 and at once on another's) are checked on a made-up project page, because the content need not have
 such a project: the script makes it with the site's own data layer and templates and serves it from

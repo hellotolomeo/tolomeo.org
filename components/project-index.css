@@ -9,7 +9,6 @@ project-index {
 }
 
 project-index section {
-  position: relative;
   flex: 1 1 360px;
   min-width: 0;
 }
@@ -169,10 +168,6 @@ project-index .tag:hover {
   color: var(--link);
 }
 
-project-index .track {
-  display: none;
-}
-
 @media (max-width: 719.98px) {
   project-index section {
     flex-basis: 100%;
@@ -246,7 +241,6 @@ project-index .track {
     flex-direction: column;
     flex: 1 1 50%;
     height: 100%;
-    timeline-scope: --column;
   }
 
   project-index .images::before,
@@ -267,11 +261,6 @@ project-index .track {
     overflow: hidden;
     line-height: 24px;
     white-space: nowrap;
-    scrollbar-width: thin;
-  }
-
-  project-index :is(.head, .rows) {
-    scrollbar-gutter: stable;
   }
 
   project-index :is(.scroll, .rows) {
@@ -279,12 +268,36 @@ project-index .track {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scroll-timeline: --column y;
-    scrollbar-width: thin;
-    scrollbar-color: var(--thumb) transparent;
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  project-index :is(.scroll, .rows):focus {
+    outline: none;
+  }
+
+  project-index :is(.scroll, .rows)::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  project-index :is(.scroll, .rows)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  project-index :is(.scroll, .rows)::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: var(--thumb);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    project-index :is(.scroll, .rows) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--thumb) transparent;
+    }
   }
 
   project-index .scroll {
+    margin-right: -8px;
     padding: 12px 0 5px;
   }
 
@@ -303,21 +316,13 @@ project-index .track {
   }
 
   project-index .row {
-    position: relative;
+    box-sizing: border-box;
+    width: calc(50cqw - 30.5px);
+    padding-right: 0;
     align-items: center;
     height: var(--row);
     min-height: 0;
     white-space: nowrap;
-  }
-
-  project-index .row::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 16px;
-    cursor: auto;
   }
 
   project-index .row .what {
@@ -405,53 +410,6 @@ project-index .track {
     transition: none;
   }
 
-  project-index .track {
-    position: absolute;
-    top: 29px;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    width: 8px;
-    pointer-events: none;
-  }
-
-  project-index .images .track {
-    --thumb-height: min(123px, 40%);
-  }
-
-  project-index .index .track {
-    --thumb-height: min(299px, 50%);
-  }
-
-  project-index .thumb {
-    position: absolute;
-    left: 0;
-    width: 8px;
-    height: var(--thumb-height);
-    border-radius: 4px;
-    background: var(--thumb);
-    visibility: hidden;
-  }
-
-  @supports (animation-timeline: scroll()) {
-    project-index :is(.scroll, .rows, .head) {
-      scrollbar-width: none;
-    }
-
-    project-index :is(.scroll, .rows, .head)::-webkit-scrollbar {
-      display: none;
-    }
-
-    project-index .track {
-      display: block;
-    }
-
-    project-index .thumb {
-      animation: project-index-thumb linear both, project-index-thumb-show linear both;
-      animation-timeline: --column, --column;
-      animation-range: normal, 0% 200%;
-    }
-  }
 }
 
 @media (min-width: 720px) and (hover: none) {
@@ -488,21 +446,4 @@ project-index .track {
   syntax: "<number>";
   inherits: false;
   initial-value: 0;
-}
-
-@keyframes project-index-thumb {
-  from {
-    top: 0;
-  }
-
-  to {
-    top: calc(100% - var(--thumb-height));
-  }
-}
-
-@keyframes project-index-thumb-show {
-  from,
-  to {
-    visibility: visible;
-  }
 }

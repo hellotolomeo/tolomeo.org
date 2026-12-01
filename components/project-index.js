@@ -9,6 +9,9 @@ import BaseComponent from '../client/lib/BaseComponent.js';
  * chevron) and the thumbnail (a stronger shadow, where the device can hover);
  * from 720px up the stylesheet also slides that row's texts that are too long
  * for their column, off the same `on` class, with no script.
+ * From 720px each column scrolls on its own with the browser's scroll bar, and
+ * the page's own keys (Page Up / Down, Home, End, the arrows, the space bar),
+ * pressed with nothing focused, scroll the column under the pointer.
  * Static pages never carry ?filter, so the first render matches the server's;
  * a filter in the URL is applied right after it.
  */
@@ -30,7 +33,9 @@ class ProjectIndex extends BaseComponent {
         this.addEventListener('mousedown', e => { if (e.button === 1 && this.roomLink(e)) e.preventDefault(); }, { signal: this.signal });
         this.addEventListener('auxclick', e => { if (e.button === 1) this.follow(e); }, { signal: this.signal });
         this.addEventListener('mouseover', e => this.point(e.target), { signal: this.signal });
-        this.addEventListener('mouseleave', () => this.pointAt(''), { signal: this.signal });
+        this.addEventListener('mouseleave', () => { this.pointAt(''); this.column = null; }, { signal: this.signal });
+        this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
+        window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
         this.addEventListener('focusin', e => this.point(e.target), { signal: this.signal });
         // After the event: a morph that removes the focused row fires focusout mid-morph,
         // and a render must never start inside another.
@@ -110,6 +115,21 @@ class ProjectIndex extends BaseComponent {
         if (hover !== this.state.hover) this.setState({ hover });
     }
 
+    // From 720px the page does not scroll, so a key that scrolls, pressed with nothing focused, moved nothing: it now
+    // gives focus to the column under the pointer (the thumbnails' when the pointer is over neither and neither has
+    // focus) and leaves the scrolling to the browser, with its own steps. A key meant for a link or a button, a key with
+    // a modifier, and every key below 720px are left alone.
+    key(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !SCROLL_KEYS.has(e.key)) return;
+        if (!matchMedia('(min-width: 720px)').matches) return;
+        const columns = [...this.querySelectorAll(':scope > section > :is(.scroll, .rows)')];
+        const active = document.activeElement;
+        if (active && active !== document.body && !columns.includes(active)) return;
+        const over = this.column?.querySelector(':scope > :is(.scroll, .rows)');
+        const to = over ?? (columns.includes(active) ? active : columns[0]);
+        if (to && to !== active) to.focus({ preventScroll: true });
+    }
+
     // Apply a filter: the URL first, then state.
     go(filter, how) {
         const url = location.pathname + query(filter);
@@ -150,6 +170,8 @@ class ProjectIndex extends BaseComponent {
 function query(filter) {
     return filter.length ? `?filter=${filter.map(encodeURIComponent).join(',')}` : '';
 }
+
+const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
 const KEY = 'tolomeo:filter';
 function remember(filter) {
