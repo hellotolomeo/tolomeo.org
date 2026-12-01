@@ -4567,12 +4567,15 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 await page.waitForTimeout(50);
                 await shadowsAtRest(page);
             };
+            // A page loaded, its fonts in, and every thumbnail's shadow at rest: a stylesheet that arrives after the first
+            // paint starts the shadow's 0.2s fade from none, which a read must not catch half way.
             const open = async (width, height) => {
                 await page.setViewportSize({ width, height });
                 await page.mouse.move(1, 1);
                 await page.goto(`${base}/`);
                 await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
                 await page.evaluate(() => document.fonts.ready.then(() => true));
+                await shadowsAtRest(page);
             };
 
             // From 720px up nothing shows of the titles, and every cell keeps its fixed proportion.
