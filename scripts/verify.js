@@ -88,7 +88,11 @@
  *      every width and with a filter on. A cell is a quarter of what the columns
  *      have, a list row is 23px tall, thumbnails are whole, centred, without a
  *      border, with the shadow, and as large as fits (the limiting side reaches
- *      its limit).
+ *      its limit). A thumbnail and its row highlight each other (pointer or focus),
+ *      the thumbnail with a stronger shadow where the device can hover, with room
+ *      for it at the grid's end; a click on a row's date, chevron room or title
+ *      column opens its project (with ctrl, shift or the middle button in a
+ *      second page), beside a tag nothing does, and a row holds one link.
  *      The list at 720, 800, 1024, 1366 and 1920px: every row one line and 23px
  *      tall, whatever the width; the date, the title and the type each in a column
  *      of its own, the date's as wide as the widest date printed plus 32.2px (at
@@ -1745,6 +1749,143 @@ try {
         await page.waitForFunction(q => location.search === q && document.querySelector('project-index .tag.on') !== null, `?filter=${encodeURIComponent(tagA)}`, { timeout: 10000 }).catch(() => {});
         const returned = await page.evaluate(() => ({ url: location.search, rows: document.querySelectorAll('project-index .row').length }));
         check('2. the project page\'s Back link keeps the filter', leaving === tagged(tagA).length && returned.url === `?filter=${encodeURIComponent(tagA)}` && returned.rows === tagged(tagA).length, `${leaving} rows when the project was opened; back on the home page: ${JSON.stringify(returned)}; wanted ${tagged(tagA).length} rows`);
+
+        // The whole row opens its project (the owner, 1 Dec 2026: "the entire row should be clickable (year, arrow, title).
+        // the tags should still function as tags", and on the plan: "right click open in new tab is important. maybe the
+        // link stays a link, and just the areas around it have the click handler"). The title stays the row's one link;
+        // the room round it hands a click to it. At 1366 × 710: a click on the date, in the chevron's room and in the empty
+        // end of the title's column opens the row's project; a click between the two columns, beside a tag, on the comma
+        // between two tags and in the row's right padding stays on the page with no filter; the cursor is a pointer over
+        // the first and not over the second; a tag still filters; opened from the date with a filter on, the project
+        // page's back brings the filter back; a ctrl-click, a shift-click and a middle click on the date open the project
+        // in a second page and leave the first where it was; a drag over the date that selects it opens nothing; every
+        // row holds exactly one link, in the server's HTML as in the page.
+        {
+            await page.setViewportSize({ width: 1366, height: 710 });
+            const home = async (q = '') => {
+                await page.goto(`${base}/${q}`);
+                await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                if (q) await page.waitForFunction(() => document.querySelector('project-index .tag.on') !== null, null, { timeout: 10000 }).catch(() => {});
+                await page.evaluate(() => document.fonts.ready.then(() => true));
+            };
+            // The places in a row, in the window: a main project's row with at least two tags on one line and a title that
+            // ends well before its column does.
+            const places = (slug) => page.evaluate((slug) => {
+                const rows = [...document.querySelectorAll('project-index .row:not(.child)')];
+                const r = slug ? document.querySelector(`#row-${slug}`) : rows.find((r) => {
+                    const t = r.querySelectorAll('.tag');
+                    return t.length > 1 && t[0].getBoundingClientRect().top === t[1].getBoundingClientRect().top
+                        && r.querySelector('.title').getBoundingClientRect().right < r.querySelector('.clip').getBoundingClientRect().right - 20;
+                });
+                if (!r) return null;
+                r.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const b = r.getBoundingClientRect();
+                const [first, second] = [...r.querySelectorAll('.clip')].map(c => c.getBoundingClientRect());
+                const years = r.querySelector('.years').getBoundingClientRect();
+                const title = r.querySelector('.title').getBoundingClientRect();
+                const tags = [...r.querySelectorAll('.tag')].map(t => t.getBoundingClientRect());
+                const y = b.top + b.height / 2;
+                // The cursor the pointer would show there: a pseudo-element answers for its element, so the row's right
+                // padding (`.row::after`) and the chevron (`.what::before`, drawn while the row is pointed at) are read as such.
+                const what = r.querySelector('.what').getBoundingClientRect();
+                const cursor = (x) => {
+                    const el = document.elementFromPoint(x, y);
+                    if (el === r && x > b.right - 16) return getComputedStyle(r, '::after').cursor;
+                    if (el.matches('.what') && x < what.left) return getComputedStyle(el, '::before').cursor;
+                    return getComputedStyle(el).cursor;
+                };
+                const at = {
+                    open: { date: years.left + 2, chevron: years.right + 12, title: (title.right + first.right) / 2 },
+                    stay: { between: first.right + 7, beside: tags.at(-1).right + 4, comma: (tags[0].right + tags[1].left) / 2, padding: b.right - 4 },
+                };
+                return {
+                    slug: r.dataset.slug,
+                    href: r.querySelector('.title').getAttribute('href'),
+                    y,
+                    at,
+                    tag: { name: r.querySelector('.tag').dataset.tag, x: (tags[0].left + tags[0].right) / 2 },
+                    cursors: Object.fromEntries(Object.entries({ ...at.open, ...at.stay }).map(([k, x]) => [k, cursor(x)])),
+                    second: Boolean(second),
+                };
+            }, slug);
+            await home();
+            const row = await places();
+            const opened = {};
+            const stayed = {};
+            const extra = [];
+            if (row) {
+                for (const [name, x] of Object.entries(row.at.open)) {
+                    await home();
+                    await places(row.slug);
+                    await page.mouse.click(x, row.y);
+                    opened[name] = await page.waitForURL(`**${row.href}`, { timeout: 5000 }).then(() => true, () => page.url());
+                }
+                for (const [name, x] of Object.entries(row.at.stay)) {
+                    await home();
+                    await places(row.slug);
+                    await page.mouse.click(x, row.y);
+                    await page.waitForTimeout(300);
+                    stayed[name] = page.url() === `${base}/` ? true : page.url();
+                }
+                // A tag, clicked where it is: it filters, and the address says so.
+                await home();
+                await places(row.slug);
+                await page.mouse.click(row.tag.x, row.y);
+                const filtered = await page.waitForFunction((t) => new URLSearchParams(location.search).get('filter') === t, row.tag.name, { timeout: 5000 }).then(() => true, () => page.url());
+                // With that filter on, the project opened from the date, and the project page's back.
+                await home(`?filter=${encodeURIComponent(row.tag.name)}`);
+                const kept = await places(row.slug);
+                await page.mouse.click(kept.at.open.date, kept.y);
+                const there = await page.waitForURL(`**${row.href}`, { timeout: 5000 }).then(() => true, () => false);
+                let back = 'the project did not open';
+                if (there) {
+                    await page.click('.back a');
+                    await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                    await page.waitForFunction(q => location.search === q && document.querySelector('project-index .tag.on') !== null, `?filter=${encodeURIComponent(row.tag.name)}`, { timeout: 10000 }).catch(() => {});
+                    back = await page.evaluate(() => location.search);
+                }
+                // With a key held, and with the middle button: a second page with the project, this one where it was.
+                const second = {};
+                for (const [name, how] of [['ctrl', { key: 'Control' }], ['shift', { key: 'Shift' }], ['middle', { button: 'middle' }]]) {
+                    await home();
+                    await places(row.slug);
+                    const before = page.context().pages().length;
+                    const opening = page.context().waitForEvent('page', { timeout: 5000 }).catch(() => null);
+                    if (how.key) await page.keyboard.down(how.key);
+                    await page.mouse.click(row.at.open.date, row.y, how.button ? { button: how.button } : {});
+                    if (how.key) await page.keyboard.up(how.key);
+                    const other = await opening;
+                    if (other) await other.waitForURL(`**${row.href}`, { timeout: 5000 }).catch(() => {});
+                    await page.waitForTimeout(200);
+                    second[name] = { other: other?.url() ?? '', here: page.url(), pages: page.context().pages().length - before };
+                    for (const p of page.context().pages()) if (p !== page) await p.close();
+                }
+                // A drag over the date that selects it: nothing opens.
+                await home();
+                const drag = await places(row.slug);
+                await page.mouse.move(drag.at.open.date - 1, drag.y);
+                await page.mouse.down();
+                await page.mouse.move(drag.at.open.chevron + 8, drag.y, { steps: 6 });
+                await page.mouse.up();
+                await page.waitForTimeout(300);
+                const selected = await page.evaluate(() => getSelection().toString().trim());
+                extra.push({ filtered, there, back, second, drag: { url: page.url(), selected } });
+            }
+            const [more] = extra;
+            check(`6. at 1366px a click on a row's date, in its chevron's room and in the empty end of its title's column opens the row's project, with a pointer over each (${row?.slug})`,
+                Boolean(row) && Object.values(opened).every(v => v === true) && Object.keys(row.at.open).every(k => row.cursors[k] === 'pointer'), JSON.stringify({ opened, cursors: row?.cursors }));
+            check('6. at 1366px a click between the title\'s and the types\' column, beside a tag, on the comma between two tags and in the row\'s right padding opens nothing and filters nothing, and the cursor there is not a pointer',
+                Boolean(row) && Object.values(stayed).every(v => v === true) && Object.keys(row.at.stay).every(k => row.cursors[k] !== 'pointer'), JSON.stringify({ stayed, cursors: row?.cursors }));
+            check('6. at 1366px a tag in a row still filters and the address says so; opened from the date with that filter on, the project page\'s back brings the filter back',
+                Boolean(more) && more.filtered === true && more.there && more.back === `?filter=${encodeURIComponent(row.tag.name)}`, JSON.stringify(more ? { filtered: more.filtered, there: more.there, back: more.back } : {}));
+            check('6. at 1366px a ctrl-click, a shift-click and a middle click on a row\'s date open its project in a second page and leave the home page where it was',
+                Boolean(more) && Object.values(more.second).every(v => v.other.endsWith(row.href) && v.here === `${base}/` && v.pages === 1), JSON.stringify(more?.second));
+            check('6. at 1366px a drag that selects a row\'s date opens nothing', Boolean(more) && more.drag.url === `${base}/` && more.drag.selected.length > 0, JSON.stringify(more?.drag));
+            const links = await page.evaluate(() => [...document.querySelectorAll('project-index .row')].map(r => r.querySelectorAll('a').length));
+            const served = [...(await (await fetch(`${base}/`)).text()).matchAll(/<li\s[^>]*class="row[\s\S]*?<\/li>/g)].map(m => (m[0].match(/<a\s/g) ?? []).length);
+            check(`6. every row of the list holds exactly one link, its title, in the server's HTML and in the page (${links.length} rows)`, links.length === published.length && links.every(n => n === 1) && served.length === published.length && served.every(n => n === 1), JSON.stringify({ links, served }));
+            await page.setViewportSize({ width: 1280, height: 720 });
+        }
 
         // 3. a project from the grid
         await page.goto(`${base}/`);
@@ -5271,6 +5412,64 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             }
             check('6. on a touch screen (it cannot hover) a thumbnail keeps its usual shadow when it is pointed at or its row has focus', strong.length === 2 && strong[0] === SHADOW && strong[1] === `true ${SHADOW}`, JSON.stringify({ slug, strong }));
         }
+        await context.close();
+    }
+
+    // The whole row opens its project on a phone (1 Dec 2026), at 390 × 844 on a touch screen: a tap on a row's date and
+    // one at the right end of its first line open the row's project; a tap on a tag filters; a click on the comma
+    // between two tags (sent as a mouse click: a tap there is the browser's to move onto the nearer tag) opens nothing.
+    {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+        const page = await context.newPage();
+        const home = async () => {
+            await page.goto(`${base}/`);
+            await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            await page.evaluate(() => document.fonts.ready.then(() => true));
+        };
+        const spots = () => page.evaluate(() => {
+            const r = [...document.querySelectorAll('project-index .row:not(.child)')].find((r) => {
+                const t = r.querySelectorAll('.tag');
+                return t.length > 1 && t[0].getBoundingClientRect().top === t[1].getBoundingClientRect().top;
+            });
+            if (!r) return null;
+            r.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const b = r.getBoundingClientRect();
+            const years = r.querySelector('.years').getBoundingClientRect();
+            const tags = [...r.querySelectorAll('.tag')].map(t => t.getBoundingClientRect());
+            const y = years.top + 9;
+            return {
+                slug: r.dataset.slug,
+                href: r.querySelector('.title').getAttribute('href'),
+                tag: r.querySelector('.tag').dataset.tag,
+                date: { x: years.left + 2, y },
+                end: { x: b.right - 2, y },
+                onTag: { x: (tags[0].left + tags[0].right) / 2, y: (tags[0].top + tags[0].bottom) / 2 },
+                comma: { x: (tags[0].right + tags[1].left) / 2, y: (tags[0].top + tags[0].bottom) / 2 },
+                endIsRoom: (() => { const el = document.elementFromPoint(b.right - 2, y); return el.closest('.row') === r && !el.closest('a, button, .tags'); })(),
+            };
+        });
+        await home();
+        const first = await spots();
+        const got = {};
+        if (first) {
+            for (const name of ['date', 'end']) {
+                await home();
+                const at = await spots();
+                await page.touchscreen.tap(at[name].x, at[name].y);
+                got[name] = await page.waitForURL(`**${first.href}`, { timeout: 5000 }).then(() => true, () => page.url());
+            }
+            await home();
+            let at = await spots();
+            await page.touchscreen.tap(at.onTag.x, at.onTag.y);
+            got.tag = await page.waitForFunction((t) => new URLSearchParams(location.search).get('filter') === t, first.tag, { timeout: 5000 }).then(() => true, () => page.url());
+            await home();
+            at = await spots();
+            await page.mouse.click(at.comma.x, at.comma.y);
+            await page.waitForTimeout(300);
+            got.comma = page.url() === `${base}/` ? true : page.url();
+        }
+        check(`7. at 390px on a touch screen a tap on a row's date or at the right end of its line opens the row's project, a tap on a tag filters, and a click on the comma between two tags opens nothing (${first?.slug})`,
+            Boolean(first) && first.endIsRoom && Object.values(got).every(v => v === true) && Object.keys(got).length === 4, JSON.stringify({ got, endIsRoom: first?.endIsRoom }));
         await context.close();
     }
 

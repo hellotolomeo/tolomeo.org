@@ -80,6 +80,7 @@ project-index .head {
 }
 
 project-index .row {
+  cursor: pointer;
   align-content: center;
   align-items: baseline;
   min-height: 28px;
@@ -147,6 +148,7 @@ project-index .tags {
   transform: skewX(-6deg);
   margin-left: 15px;
   color: var(--tag);
+  cursor: auto;
 }
 
 project-index .tag {
@@ -301,10 +303,30 @@ project-index .track {
   }
 
   project-index .row {
+    position: relative;
     align-items: center;
     height: var(--row);
     min-height: 0;
     white-space: nowrap;
+  }
+
+  project-index .row::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 16px;
+    cursor: auto;
+  }
+
+  project-index .row .what {
+    cursor: auto;
+  }
+
+  project-index .row .what > .clip:first-child,
+  project-index .row .what::before {
+    cursor: pointer;
   }
 
   project-index .years {

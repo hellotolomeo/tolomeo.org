@@ -25,6 +25,10 @@ class ProjectIndex extends BaseComponent {
 
     connectedCallback() {
         this.addEventListener('click', e => this.click(e), { signal: this.signal });
+        // A middle click in a row's room opens the project in a new tab, as on the title link; its press must not
+        // start the browser's autoscroll there, which it does not start on a link either.
+        this.addEventListener('mousedown', e => { if (e.button === 1 && this.roomLink(e)) e.preventDefault(); }, { signal: this.signal });
+        this.addEventListener('auxclick', e => { if (e.button === 1) this.follow(e); }, { signal: this.signal });
         this.addEventListener('mouseover', e => this.point(e.target), { signal: this.signal });
         this.addEventListener('mouseleave', () => this.pointAt(''), { signal: this.signal });
         this.addEventListener('focusin', e => this.point(e.target), { signal: this.signal });
@@ -67,7 +71,34 @@ class ProjectIndex extends BaseComponent {
             return;
         }
         // Leaving for a project page: remember the filter, so its "back" link can bring it back.
-        if (e.target.closest('a[href^="/projects/"]')) remember(this.state.filter);
+        if (e.target.closest('a[href^="/projects/"]')) { remember(this.state.filter); return; }
+        this.follow(e);
+    }
+
+    // The room round a row's title answers a click as the title does: the click is handed to the title link itself,
+    // with its button and keys, so the browser opens the project (in this tab, or a new tab or window) exactly as from
+    // the link, and the link's own click above remembers the filter, once. The title stays the row's one link.
+    follow(e) {
+        const link = this.roomLink(e);
+        if (!link || e.altKey || (e.button !== 0 && e.button !== 1)) return;
+        link.dispatchEvent(new MouseEvent('click', {
+            bubbles: true, cancelable: true, view: window, button: e.button, buttons: 0,
+            ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey,
+            screenX: e.screenX, screenY: e.screenY, clientX: e.clientX, clientY: e.clientY,
+        }));
+    }
+
+    // The title link of the row the event is in, when it fell in the row's room: from 720px the row from its left edge
+    // to the end of the title's column (its padding, the date, the chevron's room, the title's column), below 720px all
+    // of the row. Never a tag or the run of tags, nothing right of the title's column, and not the end of a drag that
+    // selected text.
+    roomLink(e) {
+        const row = e.target.closest?.('.row');
+        if (!row || e.target.closest('a, button, .tags')) return null;
+        const link = row.querySelector('.title');
+        if (!link || !getSelection().isCollapsed) return null;
+        if (matchMedia('(min-width: 720px)').matches && e.clientX >= link.closest('.clip').getBoundingClientRect().right) return null;
+        return link;
     }
 
     // The highlight follows the pointer (or focus) over a thumbnail or a row.
