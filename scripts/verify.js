@@ -5503,6 +5503,21 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         check(`6. each column of the home page has the browser's own scroll bar, 8px wide, from under its strip to the window's edge (the list's at its column's right edge, the grid's directly right of its column), its thumb at the top at rest, at the bottom at the column's end and as long as what shows of the column (${lengths.join('; ')}); the grid's thumb can be dragged, a click on a bar moves its column a page and opens nothing, and a column with nothing to scroll has no bar (1366 × 710, 800 × 600)`,
             off.length === 0, off.slice(0, 4).join(' | '));
 
+        // Whatever the width of a column's vertical bar, no column gets a horizontal one: a bar of 17px (wider than the 16px a
+        // row leaves free at the list's right edge), set in the page, at 720 and 1366px. The grid has nothing to scroll
+        // sideways; the list's rows then reach 1px past its client width, which `overflow-x: hidden` keeps from being a
+        // scroll bar or a way to scroll.
+        const sideways = [];
+        for (const width of [720, 1366]) {
+            const page = await open(shown, width, 710);
+            await page.addStyleTag({ content: 'project-index :is(.scroll, .rows)::-webkit-scrollbar { width: 17px; }' });
+            await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            const got = await page.evaluate(() => [document.querySelector('project-index .scroll'), document.querySelector('project-index .rows')].map(s => ({ bar: s.offsetWidth - s.clientWidth, under: s.offsetHeight - s.clientHeight, wide: s.scrollWidth - s.clientWidth, x: getComputedStyle(s).overflowX })));
+            got.forEach((g, k) => { if (g.bar !== 17 || g.under !== 0 || (k === 0 ? g.wide > 0 : g.x !== 'hidden')) sideways.push(`${width}px, the ${['grid', 'list'][k]}: a ${g.bar}px bar, ${g.under}px of bar under it, ${g.wide}px wider than it shows, overflow-x ${g.x}`); });
+            await page.close();
+        }
+        check('6. with a vertical scroll bar of 17px neither column has a scroll bar under it or can be scrolled sideways (720 and 1366px)', sideways.length === 0, sideways.join(' | '));
+
         // Nothing moved for the bars: the same page with the bars shown and hidden.
         const place = (page) => page.evaluate(() => {
             const r = (el) => el.getBoundingClientRect();

@@ -300,6 +300,7 @@ project-index .tag:hover {
   }
 
   project-index .rows {
+    overflow-x: hidden;
     padding: 9px 0 24px;
   }
 
