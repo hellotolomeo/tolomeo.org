@@ -1745,34 +1745,6 @@ try {
                 check('6. a column that takes focus (a key, a click on no link or button, a right-button press) leaves the highlight where the pointer put it: on its row and its thumbnail (Home on a date, Home on a thumbnail, a click between a row\'s columns, a right-button press on a date; 1366 × 710)', tie.length === 0, tie.join(' | '));
             }
 
-            // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
-            // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow reaches 8px left, 10px right,
-            // 7px up and 11px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 5px of
-            // padding under the grid, 1 Dec 2026; without them 6.1px at 720px wide).
-            const room = [];
-            for (const width of [720, 1024, 1366]) {
-                await page.setViewportSize({ width, height: 710 });
-                await page.goto(`${base}/`);
-                await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
-                const r = await page.evaluate(() => {
-                    const scroll = document.querySelector('project-index .scroll');
-                    const grid = document.querySelector('project-index .grid').getBoundingClientRect();
-                    const boxes = () => [...document.querySelectorAll('project-index .box')].map(b => b.getBoundingClientRect());
-                    scroll.scrollTop = 0;
-                    const sc = scroll.getBoundingClientRect();
-                    const first = boxes().slice(0, 2);
-                    const top = Math.min(...first.map(b => b.top - sc.top));
-                    scroll.scrollTop = scroll.scrollHeight;
-                    const all = boxes();
-                    const bottom = Math.min(...all.slice(-2).map(b => sc.bottom - b.bottom));
-                    const end = Math.abs(scroll.scrollTop - (scroll.scrollHeight - scroll.clientHeight)) < 1;
-                    scroll.scrollTop = 0;
-                    return { left: Math.min(...all.map(b => b.left - grid.left)), right: Math.min(...all.map(b => grid.right - b.right)), top, bottom, end };
-                });
-                const short = Object.entries(SHADOW_ON_REACH).filter(([k, v]) => !(r[k] >= v - 0.01)).map(([k, v]) => `${k} ${r[k].toFixed(2)}px for ${v}`);
-                if (!r.end || short.length) room.push(`${width}px: ${short.join(', ')}${r.end ? '' : ', the grid not at its end'}`);
-            }
-            check(`6. the stronger shadow of every thumbnail is whole inside the grid, the last row's too with the grid scrolled to its end (${Object.entries(SHADOW_ON_REACH).map(([k, v]) => `${v}px ${k}`).join(', ')}; at 720, 1024 and 1366px)`, room.length === 0, room.join(' | '));
             await page.setViewportSize({ width: 1280, height: 720 });
         }
 
@@ -1931,6 +1903,7 @@ try {
                 Boolean(more) && ['ctrl', 'middle'].every(k => more.second[k].other.endsWith(row.href) && more.second[k].here === `${base}/` && more.second[k].pages === 1 && more.second[k].opened.join() === `${new URL(row.href, base).href} _blank noopener`)
                 && ['shift', 'shift after a click in the intro'].every(k => more.second[k].other === '' && more.second[k].here === `${base}/` && more.second[k].pages === 0 && more.second[k].opened.length === 0), JSON.stringify(more?.second));
             check('6. at 1366px a drag that selects a row\'s date opens nothing', Boolean(more) && more.drag.url === `${base}/` && more.drag.selected.length > 0, JSON.stringify(more?.drag));
+            await home();
             const links = await page.evaluate(() => [...document.querySelectorAll('project-index .row')].map(r => r.querySelectorAll('a').length));
             const served = [...(await (await fetch(`${base}/`)).text()).matchAll(/<li\s[^>]*class="row[\s\S]*?<\/li>/g)].map(m => (m[0].match(/<a\s/g) ?? []).length);
             check(`6. every row of the list holds exactly one link, its title, in the server's HTML and in the page (${links.length} rows)`, links.length === published.length && links.every(n => n === 1) && served.length === published.length && served.every(n => n === 1), JSON.stringify({ links, served }));
@@ -5435,15 +5408,24 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         };
         const off = [];
         const lengths = [];
+        const near = (a, b, d = 0.5) => Math.abs(a - b) <= d;
+        // The bars' width and place at every window size the page's fill is checked at: 8px wide wherever the column has
+        // more to scroll (none where it has not), from under the strip to the window's lower edge, the grid's starting at
+        // its column's right edge and the list's ending at its column's.
+        for (const [width, height] of [[720, 500], [800, 600], [1024, 768], [1366, 710], [1920, 1080], [720, 400]]) {
+            const page = await open(shown, width, height);
+            const at = await bars(page);
+            at.bars.forEach((bar, k) => {
+                const name = ['grid', 'list'][k];
+                if (bar.max <= 0) { if (bar.width !== 0) off.push(`${width} × ${height}: the ${name} has nothing to scroll and a ${bar.width}px bar`); return; }
+                if (bar.width !== 8 || !near(bar.right - bar.left, 8) || !near(bar.top, at.strip) || !near(bar.bottom, at.window)) off.push(`${width} × ${height}: the ${name}'s bar ${bar.width}px, from ${bar.left} to ${bar.right}, ${bar.top} to ${bar.bottom}`);
+                if (!near(k === 0 ? bar.left : bar.right, at.columns[k])) off.push(`${width} × ${height}: the ${name}'s bar at ${bar.left} to ${bar.right}, for ${k === 0 ? 'starting' : 'ending'} at ${at.columns[k]}`);
+            });
+            await page.close();
+        }
         for (const [width, height] of [[1366, 710], [800, 600]]) {
             const page = await open(shown, width, height);
             const at = await bars(page);
-            const near = (a, b, d = 0.5) => Math.abs(a - b) <= d;
-            at.bars.forEach((bar, k) => {
-                const name = ['grid', 'list'][k];
-                if (bar.width !== 8 || !near(bar.right - bar.left, 8) || !near(bar.top, at.strip) || !near(bar.bottom, at.window)) off.push(`${width}: the ${name}'s bar ${bar.width}px, from ${bar.left} to ${bar.right}, ${bar.top} to ${bar.bottom}`);
-            });
-            if (!near(at.bars[0].left, at.columns[0]) || !near(at.bars[1].right, at.columns[1])) off.push(`${width}: the bars at ${at.bars[0].left} (grid) and ${at.bars[1].right} (list), for ${at.columns.join(' and ')}`);
             const rest = await Promise.all(at.bars.map(bar => thumbOf(page, bar)));
             await page.evaluate(() => { for (const s of document.querySelectorAll('project-index :is(.scroll, .rows)')) s.scrollTop = s.scrollHeight; });
             await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -5500,8 +5482,37 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             }
             await page.close();
         }
-        check(`6. each column of the home page has the browser's own scroll bar, 8px wide, from under its strip to the window's edge (the list's at its column's right edge, the grid's directly right of its column), its thumb at the top at rest, at the bottom at the column's end and as long as what shows of the column (${lengths.join('; ')}); the grid's thumb can be dragged, a click on a bar moves its column a page and opens nothing, and a column with nothing to scroll has no bar (1366 × 710, 800 × 600)`,
+        check(`6. each column of the home page has the browser's own scroll bar, 8px wide, from under its strip to the window's edge (the list's at its column's right edge, the grid's directly right of its column; at 720 × 500, 800 × 600, 1024 × 768, 1366 × 710, 1920 × 1080 and 720 × 400), its thumb at the top at rest, at the bottom at the column's end and as long as what shows of the column (${lengths.join('; ')}); the grid's thumb can be dragged, a click on a bar moves its column a page and opens nothing, and a column with nothing to scroll has no bar (1366 × 710, 800 × 600)`,
             off.length === 0, off.slice(0, 4).join(' | '));
+
+        // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
+        // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow reaches 8px left, 10px right,
+        // 7px up and 11px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 5px of
+        // padding under the grid, 1 Dec 2026; without them 6.1px at 720px wide). Measured with the bars shown: the grid's bar
+        // takes 8px of its scroller, and only the scroller's `margin-right: -8px` keeps that off the grid's own width.
+        const room = [];
+        for (const width of [720, 800, 1024, 1366, 1920]) {
+            const page = await open(shown, width, 710);
+            const r = await page.evaluate(() => {
+                const scroll = document.querySelector('project-index .scroll');
+                const grid = document.querySelector('project-index .grid').getBoundingClientRect();
+                const boxes = () => [...document.querySelectorAll('project-index .box')].map(b => b.getBoundingClientRect());
+                scroll.scrollTop = 0;
+                const sc = scroll.getBoundingClientRect();
+                const first = boxes().slice(0, 2);
+                const top = Math.min(...first.map(b => b.top - sc.top));
+                scroll.scrollTop = scroll.scrollHeight;
+                const all = boxes();
+                const bottom = Math.min(...all.slice(-2).map(b => sc.bottom - b.bottom));
+                const end = Math.abs(scroll.scrollTop - (scroll.scrollHeight - scroll.clientHeight)) < 1;
+                scroll.scrollTop = 0;
+                return { left: Math.min(...all.map(b => b.left - grid.left)), right: Math.min(...all.map(b => grid.right - b.right)), top, bottom, end };
+            });
+            const short = Object.entries(SHADOW_ON_REACH).filter(([k, v]) => !(r[k] >= v - 0.01)).map(([k, v]) => `${k} ${r[k].toFixed(2)}px for ${v}`);
+            if (!r.end || short.length) room.push(`${width}px: ${short.join(', ')}${r.end ? '' : ', the grid not at its end'}`);
+            await page.close();
+        }
+        check(`6. with the scroll bars shown, the stronger shadow of every thumbnail is whole inside the grid, the last row's too with the grid scrolled to its end (${Object.entries(SHADOW_ON_REACH).map(([k, v]) => `${v}px ${k}`).join(', ')}; at 720, 800, 1024, 1366 and 1920px)`, room.length === 0, room.join(' | '));
 
         // Whatever the width of a column's vertical bar, no column gets a horizontal one: a bar of 17px (wider than the 16px a
         // row leaves free at the list's right edge), set in the page, at 720 and 1366px. The grid has nothing to scroll
@@ -5544,8 +5555,10 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
 
     // 6. The page's own keys from 720px (1 Dec 2026). The page does not scroll there, so Page Down and the rest, pressed with
     // nothing focused, give focus to the column under the pointer and the browser scrolls it: over the grid, the grid; over the
-    // list, the list; over neither (the pointer on the intro), the grid. Page Down, End, Home, the down arrow and the space bar
-    // each move the column as the browser does (at 1366 × 710). The column that takes focus shows no ring, and no column is a
+    // list, the list; over neither (the pointer on the intro), the grid. Page Down, Page Up, End, Home, the two arrows and the
+    // space bar each move the column as the browser does, over the grid and over the list, each pressed with nothing focused
+    // (a column that a key is to move up or home is first scrolled halfway by the page itself, which focuses nothing); with
+    // ctrl, alt or the command key the same keys move no focus and scroll nothing (at 1366 × 710). The column that takes focus shows no ring, and no column is a
     // tab stop: the tab order is the page's links and buttons, as before. A key meant for a focused link or button is left to it:
     // with focus on a title, Page Down leaves focus there and the grid where it was; with focus on a tag, the space bar presses
     // the tag (it filters) and scrolls neither column. Below 720px a key leaves focus where it was and the page scrolls.
@@ -5564,6 +5577,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 grid: grid.scrollTop,
                 list: list.scrollTop,
                 gridMax: grid.scrollHeight - grid.clientHeight,
+                listMax: list.scrollHeight - list.clientHeight,
                 focus: a === grid ? 'grid' : a === list ? 'list' : a === document.body ? 'body' : a.className,
                 ring: a === grid || a === list ? getComputedStyle(a).outlineStyle : '',
                 url: location.search,
@@ -5575,34 +5589,48 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const before = els.map(e => e.scrollTop);
             return new Promise(r => setTimeout(() => r(els.every((e, i) => e.scrollTop === before[i])), 200));
         }, null, { timeout: 5000 }).catch(() => {});
-        const press = async (key, x, y) => {
+        const UP = ['PageUp', 'Home', 'ArrowUp'];
+        const press = async (key, x, y, column) => {
             await home();
             await page.mouse.move(x, y);
-            if (key === 'Home') {
-                await page.keyboard.press('End');
+            if (UP.includes(key)) {
+                await page.evaluate((c) => { const s = document.querySelector(c === 'list' ? 'project-index .rows' : 'project-index .scroll'); s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) / 2); }, column);
                 await settled();
             }
+            const from = await state();
             await page.keyboard.press(key);
             await settled();
-            return state();
+            return { ...(await state()), from: from[column], focusBefore: from.focus };
         };
         const geo = await (async () => { await home(); return page.evaluate(() => {
             const c = (el) => { const r = el.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
             return { grid: c(document.querySelector('project-index .scroll')), list: c(document.querySelector('project-index .rows')), intro: { x: 200, y: 10 } };
         }); })();
         const got = {};
-        for (const key of ['PageDown', 'End', 'Home', 'ArrowDown', ' ']) got[`grid ${key}`] = await press(key, geo.grid.x, geo.grid.y);
-        got['list PageDown'] = await press('PageDown', geo.list.x, geo.list.y);
-        got['intro PageDown'] = await press('PageDown', geo.intro.x, geo.intro.y);
+        const KEYS = ['PageDown', 'PageUp', 'End', 'Home', 'ArrowDown', 'ArrowUp', ' '];
+        for (const where of ['grid', 'list']) for (const key of KEYS) got[`${where} ${key}`] = await press(key, geo[where].x, geo[where].y, where);
+        got['intro PageDown'] = await press('PageDown', geo.intro.x, geo.intro.y, 'grid');
         const wrong = [];
         for (const [name, at] of Object.entries(got)) {
             const [where, key] = name.split(' ');
             const column = where === 'list' ? 'list' : 'grid';
             const other = column === 'grid' ? 'list' : 'grid';
-            const moved = key === 'Home' ? at[column] === 0 : key === 'End' ? Math.abs(at[column] - at.gridMax) <= 1 : at[column] > 0;
-            if (at.focus !== column || !moved || at[other] !== 0 || at.ring !== 'none') wrong.push(`${name}: ${JSON.stringify(at)}`);
+            const end = at[`${column}Max`];
+            const moved = key === 'Home' ? at[column] === 0 : key === 'End' ? Math.abs(at[column] - end) <= 1 : UP.includes(key) ? at[column] < at.from : at[column] > at.from;
+            if (at.focusBefore !== 'body' || at.focus !== column || !moved || at[other] !== 0 || at.ring !== 'none') wrong.push(`${name}: ${JSON.stringify(at)}`);
         }
-        check(`6. from 720px with nothing focused, Page Down, End, Home, the down arrow and the space bar scroll the column under the pointer (over the intro, the grid), which takes focus without a ring (1366 × 710: ${Object.keys(got).length} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
+        // With a modifier the keys are not the columns': nothing takes focus and nothing scrolls.
+        for (const mod of ['Control', 'Alt', 'Meta']) {
+            for (const key of ['End', 'PageDown']) {
+                await home();
+                await page.mouse.move(geo.grid.x, geo.grid.y);
+                await page.keyboard.press(`${mod}+${key}`);
+                await settled();
+                const at = await state();
+                if (at.focus !== 'body' || at.grid !== 0 || at.list !== 0 || new URL(page.url()).pathname !== '/') wrong.push(`${mod}+${key}: ${JSON.stringify(at)} at ${page.url()}`);
+            }
+        }
+        check(`6. from 720px with nothing focused, Page Down, Page Up, End, Home, the two arrows and the space bar scroll the column under the pointer (over the grid, over the list; over the intro, the grid), which takes focus without a ring; with ctrl, alt or the command key they move no focus and scroll nothing (1366 × 710: ${Object.keys(got).length + 6} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
 
         // A focused title keeps the key; a focused tag takes the space bar and filters, and neither column moves.
         await home();
