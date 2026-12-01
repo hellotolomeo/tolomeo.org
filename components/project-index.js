@@ -36,7 +36,9 @@ class ProjectIndex extends BaseComponent {
         this.addEventListener('mouseleave', () => { this.pointAt(''); this.column = null; }, { signal: this.signal });
         this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
-        this.addEventListener('focusin', e => this.point(e.target), { signal: this.signal });
+        // Focus in a row or a cell highlights it; focus that lands on one of the two columns themselves (a key, a click on
+        // a spot of the list that is no link or button) is no project's, and leaves the highlight with the pointer.
+        this.addEventListener('focusin', e => { if (e.target.closest?.('[data-slug]')) this.point(e.target); }, { signal: this.signal });
         // After the event: a morph that removes the focused row fires focusout mid-morph,
         // and a render must never start inside another.
         this.addEventListener('focusout', () => queueMicrotask(() => { if (!this.contains(document.activeElement)) this.pointAt(''); }), { signal: this.signal });

@@ -1708,6 +1708,43 @@ try {
             check('6. keyboard focus on a row\'s title or on a thumbnail highlights the row and the thumbnail, the thumbnail with the stronger shadow', Boolean(slug)
                 && states.title.on === both && shadowed(states.title, slug) && states.cell.on === both && shadowed(states.cell, slug), JSON.stringify({ title: states.title?.on, cell: states.cell?.on, shadows: [states.title?.shadows[slug], states.cell?.shadows[slug]] }));
 
+            // The highlight follows the pointer, not the columns' focus: from 720px a key or a click can give focus to a column
+            // itself (`.scroll`, `.rows`: no project's), and that leaves `on` where the pointer put it. The pointer on a row's
+            // date, then Home; on a thumbnail, then Home; on the spot between a row's two columns, then a click there; on a
+            // row's date, then a press and release of the right button.
+            {
+                const tie = [];
+                const ons = () => page.evaluate(() => [...document.querySelectorAll('project-index .on:is(.row, .cell)')].map(e => e.id).sort().join());
+                const spot = () => page.evaluate(() => {
+                    const r = [...document.querySelectorAll('project-index .row:not(.child)')].find(x => x.querySelector('.tag') && document.querySelector(`#cell-${x.dataset.slug} .box`));
+                    const y = r.getBoundingClientRect();
+                    const years = r.querySelector('.years').getBoundingClientRect();
+                    const box = document.querySelector(`#cell-${r.dataset.slug} .box`).getBoundingClientRect();
+                    return { slug: r.dataset.slug, y: y.top + y.height / 2, date: years.left + 2, gap: r.querySelector('.clip').getBoundingClientRect().right + 7, cell: { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 } };
+                });
+                for (const [name, how] of [['Home on a date', 'date'], ['Home on a thumbnail', 'cell'], ['a click between the columns', 'gap'], ['a right-button press on a date', 'right']]) {
+                    await page.goto(`${base}/`);
+                    await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                    await page.evaluate(() => document.fonts.ready.then(() => true));
+                    const at = await spot();
+                    const [x, y] = how === 'cell' ? [at.cell.x, at.cell.y] : [how === 'gap' ? at.gap : at.date, at.y];
+                    await page.mouse.move(1, 1);
+                    await page.mouse.move(x, y, { steps: 2 });
+                    await page.waitForFunction(s => document.querySelector(`#row-${s}`)?.classList.contains('on'), at.slug, { timeout: 5000 }).catch(() => {});
+                    const before = await ons();
+                    if (how === 'gap') await page.mouse.click(x, y);
+                    else if (how === 'right') { await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); }
+                    else await page.keyboard.press('Home');
+                    await page.waitForTimeout(100);
+                    const after = await ons();
+                    const want = [`cell-${at.slug}`, `row-${at.slug}`].join();
+                    if (before !== want || after !== want) tie.push(`${name}: ${before || 'none'} → ${after || 'none'} (${await page.evaluate(() => document.activeElement.localName + '.' + document.activeElement.className)})`);
+                }
+                await page.keyboard.press('Escape');
+                await page.mouse.move(1, 1);
+                check('6. a column that takes focus (a key, a click on no link or button, a right-button press) leaves the highlight where the pointer put it: on its row and its thumbnail (Home on a date, Home on a thumbnail, a click between a row\'s columns, a right-button press on a date; 1366 × 710)', tie.length === 0, tie.join(' | '));
+            }
+
             // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
             // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow reaches 8px left, 10px right,
             // 7px up and 11px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 5px of
