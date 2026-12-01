@@ -39,6 +39,7 @@
   --thumb: #ccabbd;
   --line: #c9a5ba;
   --frame-shadow: 1px 2px 6px rgba(100, 40, 95, 0.55);
+  --frame-shadow-on: 1px 2px 9px rgba(100, 40, 95, 0.75);
   --head: 95px;
   color-scheme: light;
 }

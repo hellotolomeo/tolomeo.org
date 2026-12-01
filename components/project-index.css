@@ -36,6 +36,19 @@ project-index .box {
   width: min(88cqw, 49.9733cqw * var(--a, 1.5));
   aspect-ratio: var(--a, 1.5);
   box-shadow: var(--frame-shadow);
+  transition: box-shadow 0.2s;
+}
+
+@media (hover: hover) {
+  project-index .cell:is(.on, :hover) .box {
+    box-shadow: var(--frame-shadow-on);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  project-index .box {
+    transition: none;
+  }
 }
 
 project-index .box img {
@@ -270,7 +283,7 @@ project-index .track {
   }
 
   project-index .scroll {
-    padding-top: 12px;
+    padding: 12px 0 5px;
   }
 
   project-index .rows {

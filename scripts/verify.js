@@ -157,6 +157,11 @@ const check = (name, ok, detail = '') => {
 // The shadow around every picture, as the browser gives it back (--frame-shadow in client/site.css).
 // It is all that is left of the frame: since 19 Nov 2026 no picture has a border.
 const SHADOW = 'rgba(100, 40, 95, 0.55) 1px 2px 6px 0px';
+// The stronger shadow of a thumbnail whose cell or row is pointed at or has focus, on a device that can hover
+// (--frame-shadow-on; the owner, 1 Dec 2026: "try: 1px 2px 9px rgba(100, 40, 95, 0.75)"), and how far it reaches
+// past the picture's box on each side: the blur less or plus the offset.
+const SHADOW_ON = 'rgba(100, 40, 95, 0.75) 1px 2px 9px 0px';
+const SHADOW_ON_REACH = { left: 8, right: 10, top: 7, bottom: 11 };
 // How far the limiting side of a picture may be from its limit: layout works in 64ths of a pixel,
 // and the side that follows from the proportions is rounded once more (0.04px at most, measured).
 const EXACT = 0.1;
@@ -928,6 +933,8 @@ const rest = async (page) => {
     return last;
 };
 // Every slideshow of a project page has rendered (a page whose sets all hold one photo loads no slideshow script: nothing to wait for).
+// No thumbnail's shadow is on its way between the two shadows (it fades in 0.2s either way).
+const shadowsAtRest = (page) => page.waitForFunction(() => !document.getAnimations().some(a => a.transitionProperty === 'box-shadow'), null, { timeout: 5000 }).catch(() => {});
 const slidesReady = (page) => page.waitForFunction(() => !document.querySelector('script[src$="/client/project.js"]') || [...document.querySelectorAll('project-slides')].every(el => el.rendered));
 // A project page as it lies in the window: the header; each set with its current photo's box (`.frame`, a name from when it
 // had a border), the slide that holds it, its chevrons and its caption; the information and its parts; the two words that
@@ -1632,19 +1639,97 @@ try {
         const reset = await page.evaluate(() => document.querySelectorAll('project-index .row').length);
         check('2. / with no query shows everything', reset === published.length);
 
-        // pointing at a thumbnail highlights its row, and changes nothing else
+        // pointing at a thumbnail highlights its row and its own cell (the owner, 1 Dec 2026: "thumbnail hover and project
+        // row (on desktop) should be tied together"), and changes nothing else: the class of that row and of that cell
         {
             await page.goto(`${base}/`);
             await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
             const slug = published[1].data.slug;
             await page.evaluate(() => window.__mutations());
             await page.hover(`#cell-${slug}`);
-            await page.waitForTimeout(50);
+            await page.waitForFunction(s => document.querySelector(`#row-${s}`)?.classList.contains('on'), slug, { timeout: 5000 }).catch(() => {});
             const hover = await page.evaluate(() => ({
-                on: [...document.querySelectorAll('project-index .row.on')].map(r => r.dataset.slug),
+                on: [...document.querySelectorAll('project-index .on:is(.row, .cell)')].map(r => r.id).sort(),
                 muts: window.__mutations(),
             }));
-            check('pointing at a thumbnail highlights its row and touches nothing else', hover.on.length === 1 && hover.on[0] === slug && hover.muts.every(m => m === 'attributes LI [class]'), `${hover.on.join(',')} ${hover.muts.slice(0, 5).join('; ')}`);
+            check('pointing at a thumbnail highlights its row and its own cell, and touches nothing else', hover.on.join() === [`cell-${slug}`, `row-${slug}`].join() && hover.muts.includes('attributes LI [class]') && hover.muts.includes('attributes A [class]') && hover.muts.every(m => m === 'attributes LI [class]' || m === 'attributes A [class]'), `${hover.on.join(',')} ${hover.muts.slice(0, 5).join('; ')}`);
+        }
+
+        // The tie the other way, and the stronger shadow (the owner, 1 Dec 2026: "on hover box shadow should be probably
+        // slightly darker and possibly slightly more spread. try: 1px 2px 9px rgba(100, 40, 95, 0.75) ... hovering the
+        // project row should highlight the thumbnail"). At 1366 × 710: the pointer on a row (in its left padding, on no
+        // link) puts `on` on that project's cell, and on nothing else, and takes it off when it leaves; once the shadow
+        // has faded (0.2s, waited for), that thumbnail has the stronger shadow and every other the usual one, and all of
+        // them the usual one again after. Keyboard focus does the same, from the row's title and from the thumbnail.
+        {
+            await page.setViewportSize({ width: 1366, height: 710 });
+            await page.mouse.move(1, 1);
+            await page.goto(`${base}/`);
+            await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const slug = await page.evaluate(() => [...document.querySelectorAll('project-index .cell')].find(c => c.querySelector('.box') && c.getBoundingClientRect().bottom < innerHeight)?.dataset.slug);
+            const look = () => page.evaluate(() => ({
+                on: [...document.querySelectorAll('project-index .on:is(.row, .cell)')].map(e => e.id).sort().join(),
+                shadows: Object.fromEntries([...document.querySelectorAll('project-index .cell')].filter(c => c.querySelector('.box')).map(c => [c.dataset.slug, getComputedStyle(c.querySelector('.box')).boxShadow])),
+                transition: getComputedStyle(document.querySelector('project-index .box')).transition,
+            }));
+            const shadowed = (at, lit) => Object.entries(at.shadows).every(([k, v]) => v === (k === lit ? SHADOW_ON : SHADOW));
+            const both = slug ? [`cell-${slug}`, `row-${slug}`].join() : 'none';
+            const states = {};
+            if (slug) {
+                await page.evaluate(s => document.querySelector(`#row-${s}`).scrollIntoView({ block: 'center', behavior: 'instant' }), slug);
+                await page.hover(`#row-${slug}`, { position: { x: 4, y: 11 } });
+                await page.waitForFunction(s => document.querySelector(`#cell-${s}`)?.classList.contains('on'), slug, { timeout: 5000 }).catch(() => {});
+                await shadowsAtRest(page);
+                states.row = await look();
+                await page.mouse.move(1, 1);
+                await page.waitForFunction(() => !document.querySelector('project-index .on:is(.row, .cell)'), null, { timeout: 5000 }).catch(() => {});
+                await shadowsAtRest(page);
+                states.left = await look();
+                await page.focus(`#row-${slug} .title`);
+                await shadowsAtRest(page);
+                states.title = await look();
+                await page.evaluate(() => document.activeElement.blur());
+                await page.focus(`#cell-${slug}`);
+                await shadowsAtRest(page);
+                states.cell = await look();
+                await page.evaluate(() => document.activeElement.blur());
+                await shadowsAtRest(page);
+            }
+            check('6. pointing at a row puts `on` on its own thumbnail\'s cell and on no other, and takes it off when the pointer leaves; the thumbnail then has the stronger shadow (1px 2px 9px, 0.75), every other the usual one, faded in 0.2s', Boolean(slug)
+                && states.row.on === both && shadowed(states.row, slug) && /box-shadow 0\.2s/.test(states.row.transition)
+                && states.left.on === '' && shadowed(states.left, ''), JSON.stringify({ slug, row: states.row?.on, lit: states.row?.shadows[slug], left: states.left?.on, transition: states.row?.transition }));
+            check('6. keyboard focus on a row\'s title or on a thumbnail highlights the row and the thumbnail, the thumbnail with the stronger shadow', Boolean(slug)
+                && states.title.on === both && shadowed(states.title, slug) && states.cell.on === both && shadowed(states.cell, slug), JSON.stringify({ title: states.title?.on, cell: states.cell?.on, shadows: [states.title?.shadows[slug], states.cell?.shadows[slug]] }));
+
+            // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
+            // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow reaches 8px left, 10px right,
+            // 7px up and 11px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 5px of
+            // padding under the grid, 1 Dec 2026; without them 6.1px at 720px wide).
+            const room = [];
+            for (const width of [720, 1024, 1366]) {
+                await page.setViewportSize({ width, height: 710 });
+                await page.goto(`${base}/`);
+                await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                const r = await page.evaluate(() => {
+                    const scroll = document.querySelector('project-index .scroll');
+                    const grid = document.querySelector('project-index .grid').getBoundingClientRect();
+                    const boxes = () => [...document.querySelectorAll('project-index .box')].map(b => b.getBoundingClientRect());
+                    scroll.scrollTop = 0;
+                    const sc = scroll.getBoundingClientRect();
+                    const first = boxes().slice(0, 2);
+                    const top = Math.min(...first.map(b => b.top - sc.top));
+                    scroll.scrollTop = scroll.scrollHeight;
+                    const all = boxes();
+                    const bottom = Math.min(...all.slice(-2).map(b => sc.bottom - b.bottom));
+                    const end = Math.abs(scroll.scrollTop - (scroll.scrollHeight - scroll.clientHeight)) < 1;
+                    scroll.scrollTop = 0;
+                    return { left: Math.min(...all.map(b => b.left - grid.left)), right: Math.min(...all.map(b => grid.right - b.right)), top, bottom, end };
+                });
+                const short = Object.entries(SHADOW_ON_REACH).filter(([k, v]) => !(r[k] >= v - 0.01)).map(([k, v]) => `${k} ${r[k].toFixed(2)}px for ${v}`);
+                if (!r.end || short.length) room.push(`${width}px: ${short.join(', ')}${r.end ? '' : ', the grid not at its end'}`);
+            }
+            check(`6. the stronger shadow of every thumbnail is whole inside the grid, the last row's too with the grid scrolled to its end (${Object.entries(SHADOW_ON_REACH).map(([k, v]) => `${v}px ${k}`).join(', ')}; at 720, 1024 and 1366px)`, room.length === 0, room.join(' | '));
+            await page.setViewportSize({ width: 1280, height: 720 });
         }
 
         // the project page's Back link brings the filter back. The filter is the script's to apply, on the way out (it is
@@ -4311,10 +4396,13 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const titles = Object.fromEntries(published.map(p => [p.data.slug, String(p.data.title).trim()]));
             // The pointer rests on the header, before the page loads and after: below 720px a cell is as wide
             // as the page, so a pointer left anywhere over the grid would highlight a row.
+            // The pointer off the page, and every thumbnail's shadow at rest: the stronger shadow of a thumbnail whose
+            // row or cell was pointed at fades back in 0.2s, which is waited for, not timed.
             const away = async () => {
                 await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
                 await page.mouse.move(1, 1);
                 await page.waitForTimeout(50);
+                await shadowsAtRest(page);
             };
             const open = async (width, height) => {
                 await page.setViewportSize({ width, height });
@@ -4585,6 +4673,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 name: getComputedStyle(document.querySelector(`#cell-${slug} .name`)).color,
                 title: getComputedStyle(document.querySelector(`#row-${slug} .title`)).color,
                 on: [...document.querySelectorAll('project-index .row.on')].map(r => r.dataset.slug).join(','),
+                cells: [...document.querySelectorAll('project-index .cell.on')].map(r => r.dataset.slug).join(','),
                 muts: window.__mutations(),
             }), slug);
             const rest = await colours();
@@ -4597,13 +4686,14 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await page.waitForTimeout(50);
             const focused = await colours();
             await page.evaluate(() => document.activeElement.blur());
-            check('7. pointing at a thumbnail or focusing it turns its title the link colour, highlights its row and touches nothing else',
-                rest.name !== rest.title && rest.on === ''
-                && pointed.name === type.link && pointed.name === pointed.title && pointed.on === slug
-                && left.name === rest.name && left.title === rest.title && left.on === ''
-                && focused.name === pointed.name && focused.on === slug
-                && [...pointed.muts, ...left.muts, ...focused.muts].every(m => m === 'attributes LI [class]'),
-                JSON.stringify({ rest: [rest.name, rest.title], pointed: [pointed.name, pointed.title], left: left.name, focused: focused.name, on: [pointed.on, focused.on], link: type.link }));
+            check('7. pointing at a thumbnail or focusing it turns its title the link colour, highlights its row and its own cell, and touches nothing else',
+                rest.name !== rest.title && rest.on === '' && rest.cells === ''
+                && pointed.name === type.link && pointed.name === pointed.title && pointed.on === slug && pointed.cells === slug
+                && left.name === rest.name && left.title === rest.title && left.on === '' && left.cells === ''
+                && focused.name === pointed.name && focused.on === slug && focused.cells === slug
+                && [pointed.muts, left.muts].every(muts => muts.includes('attributes LI [class]') && muts.includes('attributes A [class]'))
+                && [...pointed.muts, ...left.muts, ...focused.muts].every(m => m === 'attributes LI [class]' || m === 'attributes A [class]'),
+                JSON.stringify({ rest: [rest.name, rest.title], pointed: [pointed.name, pointed.title], left: left.name, focused: focused.name, on: [pointed.on, focused.on], cells: [pointed.cells, focused.cells], link: type.link, muts: [...pointed.muts, ...left.muts, ...focused.muts].slice(0, 6) }));
 
             // A tag clicked on a phone: the grid and the list show the same projects, and the survivors are the same nodes.
             await open(390, 844);
@@ -5165,6 +5255,21 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             }
             check(`6. on a touch screen at 820px nothing slides: the ${cells.filter(c => c.over > 0.01).length} columns whose text is cut are dragged sideways to their end and no further, the ${cells.filter(c => c.over <= 0.01).length} whose text fits cannot be dragged, none shows a scrollbar, and a tap on a tag dragged into view filters (${tapped})`,
                 cells.length > 0 && wrong.length === 0 && Boolean(tapped), wrong.slice(0, 4).map(c => `${c.slug}: ${c.cut}, cut by ${c.over.toFixed(1)}, drags ${c.drag}, last tag ${c.last.toFixed(1)} before the edge, ${c.moved}, bar ${c.bar}`).join('; '));
+            // A device that cannot hover never shows the stronger shadow: a tap leaves the thumbnail as it was, whether the
+            // pointer is still over it (as a tap leaves it) or focus is in its row.
+            await page.goto(`${base}/`);
+            await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const slug = await page.evaluate(() => [...document.querySelectorAll('project-index .cell')].find(c => c.querySelector('.box'))?.dataset.slug);
+            const strong = [];
+            if (slug) {
+                await page.hover(`#cell-${slug}`);
+                await shadowsAtRest(page);
+                strong.push(await page.evaluate(s => getComputedStyle(document.querySelector(`#cell-${s} .box`)).boxShadow, slug));
+                await page.focus(`#row-${slug} .title`);
+                await shadowsAtRest(page);
+                strong.push(await page.evaluate(s => `${document.querySelector(`#cell-${s}`).classList.contains('on')} ${getComputedStyle(document.querySelector(`#cell-${s} .box`)).boxShadow}`, slug));
+            }
+            check('6. on a touch screen (it cannot hover) a thumbnail keeps its usual shadow when it is pointed at or its row has focus', strong.length === 2 && strong[0] === SHADOW && strong[1] === `true ${SHADOW}`, JSON.stringify({ slug, strong }));
         }
         await context.close();
     }
