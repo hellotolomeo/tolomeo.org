@@ -11,7 +11,9 @@ import BaseComponent from '../client/lib/BaseComponent.js';
  * for their column, off the same `on` class, with no script.
  * From 720px each column scrolls on its own with the browser's scroll bar, and
  * the page's own keys (Page Up / Down, Home, End, the arrows, the space bar),
- * pressed with nothing focused, scroll the column under the pointer.
+ * pressed with nothing focused, scroll the column under the pointer. When the
+ * pointer, or keyboard focus, rests on a row or a thumbnail for `rest` ms and the
+ * other column does not show that project, the other column glides to it.
  * Static pages never carry ?filter, so the first render matches the server's;
  * a filter in the URL is applied right after it.
  */
@@ -21,12 +23,19 @@ class ProjectIndex extends BaseComponent {
         projects: [], // every published project in list order, as server/content.js shapes it (JSON)
         filter: [], // the active tags; static pages leave it empty and the URL sets it
         match: 'any', // 'any': a project shows with at least one active tag; 'all': with every one
+        rest: 150, // ms the pointer or focus rests on a project before the other column glides to it (INDEX_REST in site.config.js)
     };
     static events = [];
     // hover: the project whose row and thumbnail are highlighted (pointer on either, or focus).
     state = { hover: '' };
     // The project whose row or cell the pointer is on ('' when it is outside the list): not state, it renders nothing.
     under = '';
+    // The pending rest: its timer, and the row or cell it is for ('row:<slug>', 'cell:<slug>').
+    resting = 0;
+    restAt = '';
+    // True from a scroll this script made until the pointer next really moves: meanwhile the content that passes under a
+    // pointer standing still (Chromium sends mouseover for it) does not take the highlight.
+    held = false;
 
     connectedCallback() {
         this.addEventListener('click', e => this.click(e), { signal: this.signal });
@@ -34,13 +43,34 @@ class ProjectIndex extends BaseComponent {
         // start the browser's autoscroll there, which it does not start on a link either.
         this.addEventListener('mousedown', e => { if (e.button === 1 && this.roomLink(e)) e.preventDefault(); }, { signal: this.signal });
         this.addEventListener('auxclick', e => { if (e.button === 1) this.follow(e); }, { signal: this.signal });
-        this.addEventListener('mouseover', e => { this.under = slugOf(e.target); this.point(e.target); }, { signal: this.signal });
-        this.addEventListener('mouseleave', () => { this.under = ''; this.pointAt(''); this.column = null; }, { signal: this.signal });
+        this.addEventListener('mouseover', (e) => {
+            this.under = slugOf(e.target);
+            // A row or cell that comes under the pointer is no rest on the one the pointer moved to: a real move sends
+            // pointermove next, which starts the rest again; the content moving under a still pointer sends none.
+            if (this.restAt !== placeOf(e.target)) this.unrest();
+            if (!this.held) this.point(e.target);
+        }, { signal: this.signal });
+        // Only a real movement of the pointer starts a rest (Chromium sends no pointermove when the content moves under it),
+        // and not a finger: a touch screen never glides.
+        this.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'touch') return;
+            if (this.held) { this.held = false; this.point(e.target); }
+            const at = placeOf(e.target);
+            if (at !== this.restAt) this.restOn(at, () => this.under === at.slice(at.indexOf(':') + 1));
+        }, { signal: this.signal });
+        this.addEventListener('wheel', () => { this.held = false; }, { passive: true, signal: this.signal });
+        this.addEventListener('mouseleave', () => { this.under = ''; this.unrest(); this.pointAt(''); this.column = null; }, { signal: this.signal });
         this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
         // Focus in a row or a cell highlights it; focus that lands on one of the two columns themselves (a key, a click on
         // a spot of the list that is no link or button) is no project's, and leaves the highlight with the pointer.
-        this.addEventListener('focusin', e => { if (e.target.closest?.('[data-slug]')) this.point(e.target); }, { signal: this.signal });
+        // Keyboard focus (not a click's) that lands in one rests there like the pointer.
+        this.addEventListener('focusin', (e) => {
+            if (!e.target.closest?.('[data-slug]')) return;
+            this.point(e.target);
+            const at = placeOf(e.target);
+            if (e.target.matches(':focus-visible')) this.restOn(at, () => placeOf(document.activeElement) === at);
+        }, { signal: this.signal });
         // Focus that leaves a row or a cell hands the highlight back to the pointer: to the project it is on, or to none when
         // it is outside the list, whatever focus goes to (a column, the page, another window). Not when focus goes to
         // another row or cell: its own focusin highlights that one. After the event: a morph that removes the focused row
@@ -67,6 +97,10 @@ class ProjectIndex extends BaseComponent {
         const filter = named ? this.fromUrl() : this.returning();
         if (filter.length || named) this.go(filter, 'replace');
         else remember([]);
+    }
+
+    onDisconnected() {
+        this.unrest();
     }
 
     getTemplateContext() {
@@ -139,6 +173,7 @@ class ProjectIndex extends BaseComponent {
     key(e) {
         if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !SCROLL_KEYS.has(e.key) || (e.shiftKey && e.key !== ' ')) return;
         if (!matchMedia('(min-width: 720px)').matches) return;
+        this.held = false;
         const columns = [...this.querySelectorAll(':scope > section > :is(.scroll, .rows)')];
         const active = document.activeElement;
         if (active && active !== document.body && !columns.includes(active)) return;
@@ -147,8 +182,63 @@ class ProjectIndex extends BaseComponent {
         if (to && to !== active) to.focus({ preventScroll: true });
     }
 
+    // A rest begins on `at` (a placeOf), or none when it is ''; when it lasts `rest` ms and `still()` holds, the other
+    // column glides to that project. A rest never starts a scroll of the column it is in, so a glide cannot start another:
+    // only a real pointer movement or keyboard focus starts a rest, and a scroll is neither.
+    restOn(at, still) {
+        this.unrest();
+        this.restAt = at;
+        if (!at || !matchMedia('(min-width: 720px)').matches) return;
+        this.resting = setTimeout(() => {
+            this.resting = 0;
+            if (!this.isConnected || !still()) return;
+            const [where, slug] = [at.slice(0, at.indexOf(':')), at.slice(at.indexOf(':') + 1)];
+            const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+            this.reveal(slug, where === 'row' ? 'cell' : 'row', smooth ? 'smooth' : 'instant');
+        }, this.state.rest);
+    }
+
+    unrest() {
+        clearTimeout(this.resting);
+        this.resting = 0;
+        this.restAt = '';
+    }
+
+    // Bring a project's thumbnail (`which` 'cell') or row ('row') wholly into view in its column, from 720px: to the nearer
+    // edge, the first grid row or row of the list to the very top, the last to the very end; a thumbnail taller than its
+    // column to the top. Nothing when it is in view already, or the project has no such cell, row or picture. The scroll is
+    // the column's own (`scrollTo`; never `scrollIntoView`, which moves the window too); the highlight stays where it is until
+    // the pointer next moves. Returns whether it scrolled.
+    reveal(slug, which, behavior) {
+        if (!matchMedia('(min-width: 720px)').matches) return false;
+        const scroller = this.querySelector(which === 'cell' ? ':scope > .images > .scroll' : ':scope > .index > .rows');
+        const item = document.getElementById(`${which}-${slug}`);
+        const seen = which === 'cell' ? item?.querySelector('.box') : item;
+        if (!scroller || !seen || !scroller.contains(item)) return false;
+        const view = scroller.getBoundingClientRect();
+        const top = view.top + scroller.clientTop;
+        const bottom = top + scroller.clientHeight;
+        const look = seen.getBoundingClientRect();
+        if (look.top >= top - 0.5 && look.bottom <= bottom + 0.5) return false;
+        const box = item.getBoundingClientRect();
+        const items = scroller.querySelectorAll(which === 'cell' ? '.cell' : '.row');
+        const first = Math.abs(box.top - items[0].getBoundingClientRect().top) < 0.5;
+        const last = box.bottom > items[items.length - 1].getBoundingClientRect().bottom - 0.5;
+        const most = scroller.scrollHeight - scroller.clientHeight;
+        const to = first ? 0
+            : last ? most
+                : look.top < top || box.height > scroller.clientHeight ? scroller.scrollTop + box.top - top
+                    : scroller.scrollTop + box.bottom - bottom;
+        const goal = Math.max(0, Math.min(most, Math.round(to)));
+        if (Math.abs(goal - scroller.scrollTop) < 1) return false;
+        this.held = true;
+        scroller.scrollTo({ top: goal, behavior });
+        return true;
+    }
+
     // Apply a filter: the URL first, then state.
     go(filter, how) {
+        this.unrest();
         const url = location.pathname + query(filter);
         if (url !== location.pathname + location.search) history[`${how}State`](null, '', url);
         remember(filter);
@@ -191,6 +281,12 @@ function query(filter) {
 // The project of the row or cell an element is in, or ''.
 function slugOf(el) {
     return el?.closest?.('[data-slug]')?.dataset.slug ?? '';
+}
+
+// The row or cell an element is in, as 'row:<slug>' or 'cell:<slug>', or ''.
+function placeOf(el) {
+    const at = el?.closest?.('[data-slug]');
+    return at ? `${at.classList.contains('row') ? 'row' : 'cell'}:${at.dataset.slug}` : '';
 }
 
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);

@@ -1842,6 +1842,281 @@ try {
                 fades.length === 0 && fadesRun, `${fades.slice(0, 4).join('; ')} ${JSON.stringify({ lit, live })}`);
         }
 
+        // A column glides to the project the pointer rests on in the other (1 Dec 2026, the owner: "if you hover a project row
+        // and the thumbnail is off-screen, it should scroll to the thumbnail ... debounced so it's not janky", and on the other
+        // way round: "thumbnail scrolls list: sure"). From 720px, when the pointer (or keyboard focus) has stayed on one row or
+        // thumbnail for INDEX_REST ms (site.config.js, printed on <project-index> as `rest`) and the other column does not show
+        // that project wholly, that column glides until it does: to the nearer edge, the first row of the grid or of the list
+        // to the very top, the last to the very end. Only a real movement of the pointer or keyboard focus starts it: a column
+        // moving under a still pointer (the wheel, Page Down, the glide itself) never drags the other along, and while a glide
+        // made by the script passes under a still pointer the highlight stays where it was. Nothing moves below 720px, nor from
+        // a finger on a screen that cannot hover. "Nothing happened" is read after QUIET ms (twice the rest and the time a glide
+        // takes to start), counting every scroll event of the two columns and of the window.
+        {
+            const REST = siteConfig.INDEX_REST;
+            const QUIET = 2 * REST + 300;
+            const errors = [];
+            const ctx = await browser.newContext({ deviceScaleFactor: 1 });
+            const p = await ctx.newPage();
+            p.on('pageerror', e => errors.push(e.message));
+            await p.addInitScript(() => {
+                window.__scrolls = [];
+                addEventListener('scroll', (e) => {
+                    const t = e.target === document ? 'window' : e.target.classList?.contains('scroll') ? 'grid' : e.target.classList?.contains('rows') ? 'list' : '';
+                    if (t) window.__scrolls.push([t, t === 'window' ? scrollY : e.target.scrollTop, performance.now()]);
+                }, true);
+                window.__ons = [];
+                document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+                    const now = [...document.querySelectorAll('project-index .row.on')].map(e => e.dataset.slug).join();
+                    if (window.__ons.at(-1) !== now) window.__ons.push(now);
+                }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }));
+            });
+            const open = async (width, height, reduced = 'no-preference') => {
+                await p.emulateMedia({ reducedMotion: reduced });
+                await p.setViewportSize({ width, height });
+                await p.mouse.move(1, 1);
+                await p.goto(`${base}/`);
+                await p.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                await p.evaluate(() => document.fonts.ready.then(() => true));
+            };
+            const cols = () => p.evaluate(() => {
+                const g = document.querySelector('project-index .scroll');
+                const l = document.querySelector('project-index .rows');
+                return { grid: g.scrollTop, list: l.scrollTop, gridMax: g.scrollHeight - g.clientHeight, listMax: l.scrollHeight - l.clientHeight, y: scrollY };
+            });
+            const set = (grid, list) => p.evaluate(([g, l]) => {
+                document.querySelector('project-index .scroll').scrollTop = g;
+                document.querySelector('project-index .rows').scrollTop = l;
+            }, [grid, list]).then(() => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { window.__scrolls.length = 0; r(); })))));
+            // Whether a project's thumbnail ('cell') or row is wholly in its column's view, and where its row or thumbnail is.
+            const where = (slug, which) => p.evaluate(([s, w]) => {
+                const sc = document.querySelector(w === 'cell' ? 'project-index .scroll' : 'project-index .rows');
+                const v = sc.getBoundingClientRect();
+                const el = document.querySelector(`#${w}-${CSS.escape(s)}${w === 'cell' ? ' .box' : ''}`)?.getBoundingClientRect();
+                return { seen: Boolean(el) && el.top >= v.top - 0.5 && el.bottom <= v.top + sc.clientHeight + 0.5 };
+            }, [slug, which]);
+            // The spot to point at: a row's date cell (the row's left padding), or the middle of a thumbnail.
+            const spot = (slug, which) => p.evaluate(([s, w]) => {
+                const el = document.querySelector(w === 'cell' ? `#cell-${CSS.escape(s)} .box` : `#row-${CSS.escape(s)}`).getBoundingClientRect();
+                return w === 'cell' ? { x: (el.left + el.right) / 2, y: (el.top + el.bottom) / 2 } : { x: el.left + 4, y: el.top + el.height / 2 };
+            }, [slug, which]);
+            const restOn = async (slug, which) => {
+                const at = await spot(slug, which);
+                await p.mouse.move(at.x, at.y, { steps: 2 });
+            };
+            const scrolled = () => p.evaluate(() => window.__scrolls.splice(0));
+            const settle = (which) => p.waitForFunction((w) => {
+                const s = window.__scrolls.filter(x => x[0] === w);
+                return s.length > 0 && performance.now() - s.at(-1)[2] > 150;
+            }, which, { timeout: 5000 }).catch(() => {});
+            const quiet = () => p.waitForTimeout(QUIET);
+            const order = listed;
+            const glide = [];
+            const none = [];
+            for (const [width, height] of [[1366, 710], [800, 600]]) {
+                const at = `${width} × ${height}`;
+                await open(width, height);
+                // A row in view whose thumbnail is below the grid's view: the grid glides, the thumbnail ends wholly in view
+                // at the grid's lower edge (the nearer one), in more than one step.
+                const far = await p.evaluate(() => {
+                    const sc = document.querySelector('project-index .scroll').getBoundingClientRect();
+                    const list = document.querySelector('project-index .rows').getBoundingClientRect();
+                    return [...document.querySelectorAll('project-index .row')].find(r => {
+                        const b = r.getBoundingClientRect();
+                        const box = document.querySelector(`#cell-${CSS.escape(r.dataset.slug)} .box`)?.getBoundingClientRect();
+                        return b.top > list.top && b.bottom < list.bottom && box && box.top > sc.bottom && r.nextElementSibling;
+                    })?.dataset.slug;
+                });
+                await scrolled();
+                await restOn(far, 'row');
+                await p.waitForFunction((s) => { const sc = document.querySelector('project-index .scroll'); const b = document.querySelector(`#cell-${CSS.escape(s)} .box`).getBoundingClientRect(); const v = sc.getBoundingClientRect(); return b.bottom <= v.top + sc.clientHeight + 0.5 && b.top >= v.top - 0.5; }, far, { timeout: 5000 }).catch(() => {});
+                await settle('grid');
+                const steps = (await scrolled()).filter(s => s[0] === 'grid');
+                const edge = await p.evaluate((s) => { const sc = document.querySelector('project-index .scroll'); return sc.getBoundingClientRect().top + sc.clientHeight - document.querySelector(`#cell-${CSS.escape(s)}`).getBoundingClientRect().bottom; }, far);
+                if (!far || !(await where(far, 'cell')).seen || steps.length < 2 || Math.abs(edge) > 1) glide.push(`${at}: resting on ${far}'s row: in view ${(await where(far, 'cell')).seen}, ${steps.length} scroll steps, its cell ${edge.toFixed(1)}px from the lower edge`);
+                // A second rest on the same row (the pointer out of the index and back), and a rest on a row whose thumbnail is
+                // in view: nothing scrolls.
+                await p.mouse.move(1, 1);
+                await scrolled();
+                await restOn(far, 'row');
+                await quiet();
+                const again = await scrolled();
+                if (again.length) none.push(`${at}: a second rest on ${far}'s row scrolled ${again.length} times`);
+                await p.mouse.move(1, 1);
+                await set(0, 0);
+                const shown = order[0];
+                await restOn(shown, 'row');
+                await quiet();
+                const still = await scrolled();
+                if (still.length) none.push(`${at}: a rest on ${shown}'s row, its thumbnail in view, scrolled ${still.length} times`);
+                // The first and the last project: the grid at its very top and its very end.
+                await p.mouse.move(1, 1);
+                const ends = await cols();
+                await set(ends.gridMax, 0);
+                await restOn(order[0], 'row');
+                await p.waitForFunction(() => document.querySelector('project-index .scroll').scrollTop === 0, null, { timeout: 5000 }).catch(() => {});
+                const top = (await cols()).grid;
+                await p.mouse.move(1, 1);
+                await set(0, ends.listMax);
+                await restOn(order.at(-1), 'row');
+                await p.waitForFunction((m) => Math.abs(document.querySelector('project-index .scroll').scrollTop - m) < 1, ends.gridMax, { timeout: 5000 }).catch(() => {});
+                const end = (await cols()).grid;
+                if (top !== 0 || Math.abs(end - ends.gridMax) >= 1) glide.push(`${at}: the first project's rest left the grid at ${top}, the last's at ${end} of ${ends.gridMax}`);
+                // A sweep down twelve rows, each pointed at for less than a third of the rest, ending outside the index: nothing.
+                await p.mouse.move(1, 1);
+                await set(ends.gridMax, 0);
+                const swept = await p.evaluate(() => [...document.querySelectorAll('project-index .row')].slice(0, 12).map((r) => { const b = r.getBoundingClientRect(); return [b.left + 4, b.top + b.height / 2]; }));
+                const t0 = Date.now();
+                for (const [x, y] of swept) { await p.mouse.move(x, y); await p.waitForTimeout(REST / 4); }
+                const sweptIn = Date.now() - t0;
+                await p.mouse.move(1, 1);
+                await quiet();
+                const sweep = await scrolled();
+                if (sweep.length || sweptIn > swept.length * REST * 0.9) none.push(`${at}: a sweep over ${swept.length} rows in ${sweptIn}ms scrolled ${sweep.length} times`);
+                // The other way: a thumbnail whose row is out of the list's view brings the row in (the list scrolls only where it
+                // is taller than its column; at 1920 × 1080 it fits).
+                const listMax = (await cols()).listMax;
+                if (listMax > 0) {
+                    await set(ends.gridMax, 0);
+                    const last = await p.evaluate(() => [...document.querySelectorAll('project-index .cell')].filter(c => c.querySelector('.box')).at(-1).dataset.slug);
+                    const hidden = !(await where(last, 'row')).seen;
+                    await restOn(last, 'cell');
+                    await p.waitForFunction((m) => Math.abs(document.querySelector('project-index .rows').scrollTop - m) < 1, listMax, { timeout: 5000 }).catch(() => {});
+                    const reached = await where(last, 'row');
+                    if (!hidden || !reached.seen || Math.abs((await cols()).list - listMax) >= 1) glide.push(`${at}: resting on the last thumbnail (${last}, its row hidden: ${hidden}) left the list at ${(await cols()).list} of ${listMax}`);
+                } else glide.push(`${at}: the list does not scroll, so the other way could not be tried`);
+                // Keyboard focus: a title whose thumbnail is out of view, then a thumbnail whose row is out of view.
+                await p.mouse.move(1, 1);
+                await set(ends.gridMax, listMax);
+                await p.evaluate((s) => document.querySelector(`#row-${CSS.escape(s)} .title`).focus({ focusVisible: true }), order[0]);
+                await p.waitForFunction(() => document.querySelector('project-index .scroll').scrollTop === 0, null, { timeout: 5000 }).catch(() => {});
+                const byTitle = (await cols()).grid;
+                await p.evaluate(() => document.activeElement.blur());
+                let byCell = 'not tried';
+                if (listMax > 0) {
+                    await set(ends.gridMax, 0);
+                    const last = await p.evaluate(() => [...document.querySelectorAll('project-index .cell')].at(-1).dataset.slug);
+                    await p.evaluate((s) => document.getElementById(`cell-${s}`).focus({ focusVisible: true }), last);
+                    await p.waitForFunction((s) => { const sc = document.querySelector('project-index .rows'); const b = document.getElementById(`row-${s}`).getBoundingClientRect(); const v = sc.getBoundingClientRect(); return b.top >= v.top - 0.5 && b.bottom <= v.top + sc.clientHeight + 0.5; }, last, { timeout: 5000 }).catch(() => {});
+                    byCell = (await where(last, 'row')).seen;
+                    await p.evaluate(() => document.activeElement.blur());
+                }
+                if (byTitle !== 0 || byCell === false) glide.push(`${at}: keyboard focus on the first title left the grid at ${byTitle}; on the last thumbnail, its row in view: ${byCell}`);
+                // Content that moves under a still pointer starts no glide: the wheel and Page Down in the list, with the pointer
+                // resting on a row there, move the list and not the grid; the wheel in the grid moves the grid and not the list.
+                if (listMax > 0) {
+                    await set(0, 0);
+                    await restOn(order[0], 'row');
+                    await quiet();
+                    await scrolled();
+                    await p.mouse.wheel(0, 120);
+                    await quiet();
+                    await p.keyboard.press('PageDown');
+                    await quiet();
+                    const moved = await scrolled();
+                    const listed = moved.filter(s => s[0] === 'list').length;
+                    const dragged = moved.filter(s => s[0] !== 'list').length;
+                    await p.mouse.move(1, 1);
+                    await p.evaluate(() => document.activeElement?.blur());
+                    await set(0, 0);
+                    const cell = await spot(order[0], 'cell');
+                    await p.mouse.move(cell.x, cell.y, { steps: 2 });
+                    await quiet();
+                    await scrolled();
+                    await p.mouse.wheel(0, 400);
+                    await quiet();
+                    await p.mouse.wheel(0, 400);
+                    await quiet();
+                    const back = await scrolled();
+                    if (!listed || dragged || !back.some(s => s[0] === 'grid') || back.some(s => s[0] !== 'grid')) none.push(`${at}: the wheel and Page Down in the list moved the list ${listed} and the rest ${dragged} times; the wheel in the grid moved ${back.map(s => s[0]).join(',')}`);
+                }
+            }
+            // The glide made by keyboard focus passes under a pointer standing still on the grid: the highlight stays on the
+            // project focus put it on, with at most that one change; the next real movement puts it where the pointer is.
+            await open(1366, 710);
+            const parkedOn = await p.evaluate(() => { const b = document.querySelector('project-index .cell .box').getBoundingClientRect(); return { x: b.left + 30, y: b.top + 30 }; });
+            await p.mouse.move(parkedOn.x, parkedOn.y, { steps: 2 });
+            await p.waitForFunction((s) => document.getElementById(`row-${s}`)?.classList.contains('on'), order[0], { timeout: 5000 }).catch(() => {});
+            await p.evaluate(() => { window.__ons.length = 0; });
+            await scrolled();
+            await p.evaluate((s) => document.querySelector(`#row-${CSS.escape(s)} .title`).focus({ focusVisible: true }), order.at(-1));
+            await settle('grid');
+            await p.waitForTimeout(QUIET);
+            const parked = await p.evaluate(() => ({ ons: [...window.__ons], grid: document.querySelector('project-index .scroll').scrollTop }));
+            await p.mouse.move(parkedOn.x + 3, parkedOn.y + 3, { steps: 2 });
+            await p.waitForFunction((s) => !document.getElementById(`row-${s}`)?.classList.contains('on'), order.at(-1), { timeout: 2000 }).catch(() => {});
+            const moved = await p.evaluate(() => [...document.querySelectorAll('project-index .row.on')].map(e => e.dataset.slug).join());
+            await p.evaluate(() => document.activeElement.blur());
+            const under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-slug]')?.dataset.slug, [parkedOn.x + 3, parkedOn.y + 3]);
+            const parkedOk = parked.grid > 0 && parked.ons.length <= 1 && parked.ons.every(s => s === order.at(-1)) && moved === under && under !== order.at(-1);
+            // Reduced motion: the glide arrives at once (its scroll events all at the place it ends).
+            await open(1366, 710, 'reduce');
+            const farR = await p.evaluate(() => { const sc = document.querySelector('project-index .scroll').getBoundingClientRect(); const list = document.querySelector('project-index .rows').getBoundingClientRect(); return [...document.querySelectorAll('project-index .row')].find(r => { const b = r.getBoundingClientRect(); const box = document.querySelector(`#cell-${CSS.escape(r.dataset.slug)} .box`)?.getBoundingClientRect(); return b.bottom < list.bottom && box && box.top > sc.bottom + 300; })?.dataset.slug; });
+            await scrolled();
+            await restOn(farR, 'row');
+            await settle('grid');
+            const jumps = (await scrolled()).filter(s => s[0] === 'grid');
+            const reducedOk = Boolean(farR) && jumps.length > 0 && jumps.every(s => s[1] === jumps.at(-1)[1]) && (await where(farR, 'cell')).seen;
+            await p.emulateMedia({ reducedMotion: 'no-preference' });
+            // A filter turned on while a rest is pending, the rested row staying under the pointer (it is the first row of the
+            // tag's projects and is put at the list's top first, where the filtered list has it) and its thumbnail out of view
+            // in the filtered grid: nothing scrolls after the filter's own render, nothing is thrown.
+            await open(1366, 710);
+            const pend = await p.evaluate((t) => {
+                const rows = [...document.querySelectorAll('project-index .row')];
+                const r = rows.find(x => x.querySelector(`.tag[data-tag="${CSS.escape(t)}"]`));
+                const l = document.querySelector('project-index .rows');
+                l.scrollTop = r.offsetTop - rows[0].offsetTop;
+                const g = document.querySelector('project-index .scroll');
+                g.scrollTop = g.scrollHeight;
+                return r.dataset.slug;
+            }, tagA);
+            await set((await cols()).gridMax, (await cols()).list);
+            await restOn(pend, 'row');
+            await p.evaluate(([s, t]) => document.querySelector(`#row-${CSS.escape(s)} .tag[data-tag="${CSS.escape(t)}"]`).click(), [pend, tagA]);
+            await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            await scrolled();
+            const pending = await p.evaluate(([s, x, y]) => ({ search: location.search, under: document.elementFromPoint(x, y)?.closest('[data-slug]')?.dataset.slug === s }), [pend, ...Object.values(await spot(pend, 'row'))]);
+            const hiddenAfter = !(await where(pend, 'cell')).seen;
+            await quiet();
+            const filtered = await scrolled();
+            const filterTried = pending.search !== '' && pending.under && hiddenAfter;
+            const filterOk = filtered.length === 0 && (await where(pend, 'cell')).seen === false;
+            // Below 720px the page scrolls and the columns do not: resting on a row or a thumbnail moves nothing.
+            await open(390, 844);
+            await p.evaluate(() => scrollTo({ top: document.querySelector('project-index .index').offsetTop, behavior: 'instant' }));
+            await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            await scrolled();
+            const phoneRow = await p.evaluate(() => { const r = [...document.querySelectorAll('project-index .row')].find(x => x.getBoundingClientRect().top > 100); const b = r.querySelector('.years').getBoundingClientRect(); return { x: b.left + 2, y: b.top + 5 }; });
+            await p.mouse.move(phoneRow.x, phoneRow.y, { steps: 2 });
+            await quiet();
+            const phone = await scrolled();
+            await ctx.close();
+            // A finger at 820px on a screen that cannot hover: a tap on a row's spot that opens nothing (between its columns).
+            const tctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 1, hasTouch: true });
+            const t = await tctx.newPage();
+            await t.addInitScript(() => { window.__scrolls = []; addEventListener('scroll', e => window.__scrolls.push(e.target === document ? 'window' : e.target.className), true); });
+            await t.goto(`${base}/`);
+            await t.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            await t.evaluate(() => { document.querySelector('project-index .scroll').scrollTop = 100000; return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { window.__scrolls.length = 0; r(); }))); });
+            const tap = await t.evaluate(() => { const r = document.querySelector('project-index .row:not(.child)'); const c = r.querySelector('.clip').getBoundingClientRect(); return { x: c.right + 7, y: c.top + c.height / 2 }; });
+            await t.touchscreen.tap(tap.x, tap.y);
+            await t.waitForTimeout(QUIET);
+            const touched = await t.evaluate(() => ({ s: window.__scrolls, url: location.pathname, hover: matchMedia('(hover: none)').matches }));
+            await tctx.close();
+            check(`6. from 720px a rest of ${REST}ms on a row whose thumbnail is out of view glides the grid until the thumbnail is wholly in view, at the nearer edge; the first project to the grid's very top and the last to its very end; a rest on a thumbnail brings its row into view in the list; keyboard focus on a title and on a thumbnail does the same (1366 × 710 and 800 × 600)`,
+                glide.length === 0, glide.slice(0, 4).join(' | '));
+            check(`6. a second rest on the same row, a rest on a row whose thumbnail is in view, and a sweep over 12 rows faster than the rest scroll nothing; the wheel and Page Down in the list move only the list, the wheel in the grid only the grid (1366 × 710 and 800 × 600; "nothing" read after ${QUIET}ms)`,
+                none.length === 0, none.slice(0, 4).join(' | '));
+            check('6. while a glide started by keyboard focus passes under a pointer standing still on the grid, the highlight stays on the focused project (at most that one change), and the next movement of the pointer puts it on the thumbnail under it (1366 × 710)',
+                parkedOk, JSON.stringify({ parked, moved, under, want: order.at(-1) }));
+            check('6. under prefers-reduced-motion: reduce the column arrives at once, without a glide', reducedOk, JSON.stringify({ farR, jumps: jumps.map(s => s[1]) }));
+            if (!filterTried) check(`6. a filter while a rest is pending: ok (with "${tagA}" the rested row did not stay under the pointer with its thumbnail out of view; the check was skipped)`, errors.length === 0, JSON.stringify({ pending, hiddenAfter, errors }));
+            else check('6. a filter turned on while a rest is pending (its row still under the pointer, its thumbnail out of view) scrolls nothing and throws nothing', filterOk && errors.length === 0, JSON.stringify({ filtered, errors }));
+            check(`6. below 720px a rest on a row moves neither the window nor a column (390 × 844); at 820px on a screen that cannot hover a tap in a row moves nothing either`,
+                phone.length === 0 && touched.s.length === 0 && touched.url === '/' && touched.hover, JSON.stringify({ phone, touched }));
+        }
+
         // the project page's Back link brings the filter back. The filter is the script's to apply, on the way out (it is
         // remembered when a project is opened, so it must be on by then) and on the way back: both are waited for, where a
         // fixed 100ms each had run out before a script 300ms late.
@@ -5689,7 +5964,23 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         const UP = ['PageUp', 'Home', 'ArrowUp', 'Shift+Space'];
         const press = async (key, x, y, column) => {
             await home();
+            await page.evaluate(() => { window.__lastScroll = 0; addEventListener('scroll', () => { window.__lastScroll = performance.now(); }, true); });
             await page.mouse.move(x, y);
+            // The pointer resting on a row (or a thumbnail) glides the other column to its project after INDEX_REST ms: let that
+            // happen first (the project's thumbnail, or row, wholly in view in the other column, then no scroll for 300ms), so
+            // that what the key moves is told from what the rest moved.
+            await page.waitForFunction(([px, py]) => {
+                const at = document.elementFromPoint(px, py)?.closest('[data-slug]');
+                if (!at) return true;
+                const row = at.classList.contains('row');
+                const sc = document.querySelector(row ? 'project-index .scroll' : 'project-index .rows');
+                const el = row ? document.querySelector(`#cell-${CSS.escape(at.dataset.slug)} .box`) : document.getElementById(`row-${at.dataset.slug}`);
+                if (!el) return true;
+                const v = sc.getBoundingClientRect();
+                const b = el.getBoundingClientRect();
+                return b.top >= v.top - 0.5 && b.bottom <= v.top + sc.clientHeight + 0.5;
+            }, [x, y], { timeout: 5000 }).catch(() => {});
+            await page.waitForFunction(() => performance.now() - window.__lastScroll > 300, null, { timeout: 5000 }).catch(() => {});
             if (UP.includes(key)) {
                 await page.evaluate((c) => { const s = document.querySelector(c === 'list' ? 'project-index .rows' : 'project-index .scroll'); s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) / 2); }, column);
                 await settled();
@@ -5697,7 +5988,8 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const from = await state();
             await page.keyboard.press(key);
             await settled();
-            return { ...(await state()), from: from[column], focusBefore: from.focus };
+            const other = column === 'grid' ? 'list' : 'grid';
+            return { ...(await state()), from: from[column], otherFrom: from[other], focusBefore: from.focus };
         };
         const geo = await (async () => { await home(); return page.evaluate(() => {
             const c = (el) => { const r = el.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
@@ -5714,7 +6006,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const other = column === 'grid' ? 'list' : 'grid';
             const end = at[`${column}Max`];
             const moved = key === 'Home' ? at[column] === 0 : key === 'End' ? Math.abs(at[column] - end) <= 1 : UP.includes(key) ? at[column] < at.from : at[column] > at.from;
-            if (at.focusBefore !== 'body' || at.focus !== column || !moved || at[other] !== 0 || at.ring !== 'none') wrong.push(`${name}: ${JSON.stringify(at)}`);
+            if (at.focusBefore !== 'body' || at.focus !== column || !moved || at[other] !== at.otherFrom || at.ring !== 'none') wrong.push(`${name}: ${JSON.stringify(at)}`);
         }
         // With a modifier the keys are not the columns': nothing takes focus and nothing scrolls. Shift too, but for the space
         // bar: Shift with the space bar pages up, as the browser's own does in a column that has focus.
@@ -5728,7 +6020,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 if (at.focus !== 'body' || at.grid !== 0 || at.list !== 0 || new URL(page.url()).pathname !== '/') wrong.push(`${mod}+${key}: ${JSON.stringify(at)} at ${page.url()}`);
             }
         }
-        check(`6. from 720px with nothing focused, Page Down, Page Up, End, Home, the two arrows, the space bar and Shift with the space bar (up) scroll the column under the pointer (over the grid, over the list; over the intro, the grid), which takes focus without a ring; with ctrl, alt, the command key or shift, End and Page Down move no focus and scroll nothing (1366 × 710: ${Object.keys(got).length + 8} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
+        check(`6. from 720px with nothing focused, Page Down, Page Up, End, Home, the two arrows, the space bar and Shift with the space bar (up) scroll the column under the pointer and not the other (over the grid, over the list; over the intro, the grid), which takes focus without a ring; with ctrl, alt, the command key or shift, End and Page Down move no focus and scroll nothing (1366 × 710: ${Object.keys(got).length + 8} presses)`, wrong.length === 0, wrong.slice(0, 3).join(' | '));
 
         // A focused title keeps the key; a focused tag takes the space bar and filters, and neither column moves.
         await home();

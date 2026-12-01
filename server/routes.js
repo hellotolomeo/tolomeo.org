@@ -12,6 +12,7 @@ export function routes(data, config) {
             site: data.site,
             projects: data.indexProjects,
             match: config.FILTER_MATCH,
+            rest: config.INDEX_REST,
         },
     };
     const list = [

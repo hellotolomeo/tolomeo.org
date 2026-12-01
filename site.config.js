@@ -8,6 +8,10 @@ export default {
     FILTER_MATCH: 'any',
     // The colour of the type labels in the index list: 67% of the text colour.
     TAG_COLOR: '#807279',
+    // The home page, from 720px: how long (ms) the pointer, or keyboard focus, rests on a row or a thumbnail
+    // before the other column glides to bring that project's thumbnail or row into view (1 Dec 2026, the
+    // owner: "150ms sounds short. i suppose we can play with it"). The server prints it on <project-index>.
+    INDEX_REST: 150,
     // Absolute address, for rel=canonical.
     SITE_URL: 'https://tolomeo.org',
 };
