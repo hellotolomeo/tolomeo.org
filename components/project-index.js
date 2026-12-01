@@ -82,24 +82,28 @@ class ProjectIndex extends BaseComponent {
         this.follow(e);
     }
 
-    // The room round a row's title answers a click as the title does: the click is handed to the title link itself,
-    // with its button and keys, so the browser opens the project (in this tab, or a new tab or window) exactly as from
-    // the link, and the link's own click above remembers the filter, once. The title stays the row's one link.
+    // The room round a row's title answers a click. A plain click is handed to the title link itself, so the browser
+    // follows it as from the link, and the link's own click above remembers the filter, once. A click with ctrl or cmd,
+    // or with the middle button, opens the project in a new tab by `window.open` and leaves this page as it is: whether a
+    // browser gives a click made by a script its keys and button is that browser's choice. The title stays the row's one
+    // link, and a shift-click or an alt-click in the room is the browser's own (shift extends a selection).
     follow(e) {
         const link = this.roomLink(e);
-        if (!link || e.altKey || (e.button !== 0 && e.button !== 1)) return;
-        link.dispatchEvent(new MouseEvent('click', {
-            bubbles: true, cancelable: true, view: window, button: e.button, buttons: 0,
-            ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey,
-            screenX: e.screenX, screenY: e.screenY, clientX: e.clientX, clientY: e.clientY,
-        }));
+        if (!link || (e.button !== 0 && e.button !== 1)) return;
+        if (e.button === 1 || e.ctrlKey || e.metaKey) {
+            remember(this.state.filter);
+            window.open(link.href, '_blank', 'noopener');
+            return;
+        }
+        link.click();
     }
 
     // The title link of the row the event is in, when it fell in the row's room: from 720px the row from its left edge
     // to the end of the title's column (its padding, the date, the chevron's room, the title's column), below 720px all
-    // of the row. Never a tag or the run of tags, nothing right of the title's column, and not the end of a drag that
-    // selected text.
+    // of the row. Never a tag or the run of tags, nothing right of the title's column, not the end of a drag that
+    // selected text, and not a click with shift or alt.
     roomLink(e) {
+        if (e.shiftKey || e.altKey) return null;
         const row = e.target.closest?.('.row');
         if (!row || e.target.closest('a, button, .tags')) return null;
         const link = row.querySelector('.title');

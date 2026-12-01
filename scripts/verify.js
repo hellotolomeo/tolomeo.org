@@ -94,7 +94,7 @@
  *      its limit). A thumbnail and its row highlight each other (pointer or focus),
  *      the thumbnail with a stronger shadow where the device can hover, with room
  *      for it at the grid's end; a click on a row's date, chevron room or title
- *      column opens its project (with ctrl, shift or the middle button in a
+ *      column opens its project (with ctrl or the middle button in a
  *      second page), beside a tag nothing does, and a row holds one link.
  *      The list at 720, 800, 1024, 1366 and 1920px: every row one line and 23px
  *      tall, whatever the width; the date, the title and the type each in a column
@@ -1797,8 +1797,9 @@ try {
         // end of the title's column opens the row's project; a click between the two columns, beside a tag, on the comma
         // between two tags and in the 16px after the types' column stays on the page with no filter; the cursor is a pointer over
         // the first and not over the second; a tag still filters; opened from the date with a filter on, the project
-        // page's back brings the filter back; a ctrl-click, a shift-click and a middle click on the date open the project
-        // in a second page and leave the first where it was; a drag over the date that selects it opens nothing; every
+        // page's back brings the filter back; a ctrl-click and a middle click on the date open the project in a second
+        // page by `window.open` and leave the first where it was, and a shift-click there opens nothing and goes nowhere
+        // (on a fresh page and after a click in the intro, which leaves a caret for shift to extend); a drag over the date that selects it opens nothing; every
         // row holds exactly one link, in the server's HTML as in the page.
         {
             await page.setViewportSize({ width: 1366, height: 710 });
@@ -1883,20 +1884,29 @@ try {
                     await page.waitForFunction(q => location.search === q && document.querySelector('project-index .tag.on') !== null, `?filter=${encodeURIComponent(row.tag.name)}`, { timeout: 10000 }).catch(() => {});
                     back = await page.evaluate(() => location.search);
                 }
-                // With a key held, and with the middle button: a second page with the project, this one where it was.
+                // Ctrl and the middle button: a second page with the project, opened by `window.open` (not left to whatever a browser
+                // makes of a click made by a script), this one where it was. Shift: nothing opens and nothing moves, on a fresh page
+                // and after a click in the intro.
                 const second = {};
-                for (const [name, how] of [['ctrl', { key: 'Control' }], ['shift', { key: 'Shift' }], ['middle', { button: 'middle' }]]) {
+                for (const [name, how] of [['ctrl', { key: 'Control' }], ['middle', { button: 'middle' }], ['shift', { key: 'Shift' }], ['shift after a click in the intro', { key: 'Shift', intro: true }]]) {
                     await home();
                     await places(row.slug);
+                    if (how.intro) await page.mouse.click(300, 10);
+                    await page.evaluate(() => {
+                        window.__opened = [];
+                        const open = window.open.bind(window);
+                        window.open = (...args) => { window.__opened.push(args.slice(0, 3).join(' ')); return open(...args); };
+                    });
                     const before = page.context().pages().length;
-                    const opening = page.context().waitForEvent('page', { timeout: 5000 }).catch(() => null);
+                    const opening = page.context().waitForEvent('page', { timeout: how.key === 'Shift' ? 1500 : 5000 }).catch(() => null);
                     if (how.key) await page.keyboard.down(how.key);
                     await page.mouse.click(row.at.open.date, row.y, how.button ? { button: how.button } : {});
                     if (how.key) await page.keyboard.up(how.key);
                     const other = await opening;
                     if (other) await other.waitForURL(`**${row.href}`, { timeout: 5000 }).catch(() => {});
                     await page.waitForTimeout(200);
-                    second[name] = { other: other?.url() ?? '', here: page.url(), pages: page.context().pages().length - before };
+                    const opened = page.url() === `${base}/` ? await page.evaluate(() => window.__opened) : [];
+                    second[name] = { other: other?.url() ?? '', here: page.url(), pages: page.context().pages().length - before, opened };
                     for (const p of page.context().pages()) if (p !== page) await p.close();
                 }
                 // A drag over the date that selects it: nothing opens.
@@ -1917,8 +1927,9 @@ try {
                 Boolean(row) && Object.values(stayed).every(v => v === true) && Object.keys(row.at.stay).every(k => row.cursors[k] !== 'pointer'), JSON.stringify({ stayed, cursors: row?.cursors }));
             check('6. at 1366px a tag in a row still filters and the address says so; opened from the date with that filter on, the project page\'s back brings the filter back',
                 Boolean(more) && more.filtered === true && more.there && more.back === `?filter=${encodeURIComponent(row.tag.name)}`, JSON.stringify(more ? { filtered: more.filtered, there: more.there, back: more.back } : {}));
-            check('6. at 1366px a ctrl-click, a shift-click and a middle click on a row\'s date open its project in a second page and leave the home page where it was',
-                Boolean(more) && Object.values(more.second).every(v => v.other.endsWith(row.href) && v.here === `${base}/` && v.pages === 1), JSON.stringify(more?.second));
+            check('6. at 1366px a ctrl-click and a middle click on a row\'s date open its project in a second page, by window.open, and leave the home page where it was; a shift-click there opens nothing and goes nowhere, on a fresh page and after a click in the intro',
+                Boolean(more) && ['ctrl', 'middle'].every(k => more.second[k].other.endsWith(row.href) && more.second[k].here === `${base}/` && more.second[k].pages === 1 && more.second[k].opened.join() === `${new URL(row.href, base).href} _blank noopener`)
+                && ['shift', 'shift after a click in the intro'].every(k => more.second[k].other === '' && more.second[k].here === `${base}/` && more.second[k].pages === 0 && more.second[k].opened.length === 0), JSON.stringify(more?.second));
             check('6. at 1366px a drag that selects a row\'s date opens nothing', Boolean(more) && more.drag.url === `${base}/` && more.drag.selected.length > 0, JSON.stringify(more?.drag));
             const links = await page.evaluate(() => [...document.querySelectorAll('project-index .row')].map(r => r.querySelectorAll('a').length));
             const served = [...(await (await fetch(`${base}/`)).text()).matchAll(/<li\s[^>]*class="row[\s\S]*?<\/li>/g)].map(m => (m[0].match(/<a\s/g) ?? []).length);
