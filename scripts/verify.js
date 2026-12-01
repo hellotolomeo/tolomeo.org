@@ -1767,6 +1767,81 @@ try {
             await page.setViewportSize({ width: 1280, height: 720 });
         }
 
+        // No thumbnail's shadow fades in when the home page loads (review of step 1, 1 Dec 2026, R3-N1): with the shadow's
+        // 0.2s fade declared on every box, about 1 load in 25 with a warm cache (back from a project page, a reload, / to /)
+        // had every thumbnail's shadow start a box-shadow transition from nothing at first paint. The fade now runs only once
+        // the index has been pointed at or has held focus during the page's life (`--index-awake`). Two ways of seeing it:
+        // (a) loads, each read for a `transitionrun` of box-shadow from before the page's first script to two frames after
+        // its load event, the pointer never moved over the page: plain, reload, back from a project page, a filter in the
+        // address, at 1366 × 710 and 390 × 844 (LOAD_ROUNDS each, 32 loads, about 15s); on 1b24fd9 the fault came in about 1 load in 25 (10 of 240 loads, measured),
+        // so 32 loads see it about 3 runs in 4 (the one run tried there saw it on 4 loads), and (b) makes it certain: on a loaded page, before the pointer has moved, the shadow's value is changed under the boxes and
+        // back (as a style that arrives late changes it), and no box may start a transition. On 1b24fd9 every box did. Then,
+        // at 1366 × 710 with the pointer, the fade still runs: in when a thumbnail is pointed at, out when the pointer leaves
+        // the index altogether, in and out for keyboard focus.
+        {
+            const LOAD_ROUNDS = 4;
+            const fades = [];
+            const ctx = await browser.newContext({ deviceScaleFactor: 1 });
+            const p = await ctx.newPage();
+            await p.addInitScript(() => {
+                window.__fades = [];
+                document.addEventListener('transitionrun', e => { if (e.propertyName === 'box-shadow') window.__fades.push(e.target.closest('[data-slug]')?.dataset.slug ?? e.target.className); }, true);
+            });
+            const settled = () => p.evaluate(async () => {
+                if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, { once: true }));
+                await customElements.whenDefined('project-index');
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                return window.__fades.splice(0);
+            });
+            const project = `/projects/${published[1].data.slug}/`;
+            let loads = 0;
+            for (const [width, height] of [[1366, 710], [390, 844]]) {
+                await p.setViewportSize({ width, height });
+                for (let i = 0; i < LOAD_ROUNDS; i++) {
+                    const flows = [
+                        ['plain', () => p.goto(`${base}/`)],
+                        ['reload', () => p.reload()],
+                        ['back', async () => { await p.goto(base + project); await p.click('.back a'); await p.waitForURL(`${base}/`); }],
+                        ['filter', () => p.goto(`${base}/?filter=${encodeURIComponent(tagA)}`)],
+                    ];
+                    for (const [name, go] of flows) {
+                        await go();
+                        const ran = await settled();
+                        loads++;
+                        if (ran.length) fades.push(`${width}px ${name}: ${ran.length} (${ran[0]})`);
+                    }
+                }
+            }
+            await p.setViewportSize({ width: 1366, height: 710 });
+            await p.goto(`${base}/`);
+            await settled();
+            const model = await p.evaluate(async () => {
+                const s = document.createElement('style');
+                s.textContent = ':root { --frame-shadow: none }';
+                document.head.append(s);
+                getComputedStyle(document.querySelector('project-index .box')).boxShadow;
+                s.remove();
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                return window.__fades.splice(0);
+            });
+            if (model.length) fades.push(`the shadow changed under the boxes: ${model.length} (${model[0]})`);
+            const lit = await p.evaluate(() => [...document.querySelectorAll('project-index .cell')].find(c => c.querySelector('.box') && c.getBoundingClientRect().bottom < innerHeight)?.dataset.slug);
+            const live = {};
+            const step = async (name, act) => {
+                await act();
+                await shadowsAtRest(p);
+                live[name] = (await p.evaluate(() => window.__fades.splice(0))).join();
+            };
+            await step('in', () => p.hover(`#cell-${lit} .box`));
+            await step('out', () => p.mouse.move(683, 2));
+            await step('focus', () => p.focus(`#row-${lit} .title`));
+            await step('blur', () => p.evaluate(() => document.activeElement.blur()));
+            const fadesRun = Object.values(live).every(v => v === lit);
+            await ctx.close();
+            check(`6. no thumbnail's shadow starts a transition when the home page loads (${loads} loads: plain, reload, back from a project page, a filter in the address, at 1366 × 710 and 390 × 844), nor when the shadow's value changes under the boxes before the pointer has moved; the 0.2s fade still runs on that thumbnail alone when it is pointed at, when the pointer leaves the index altogether, and for keyboard focus in and out`,
+                fades.length === 0 && fadesRun, `${fades.slice(0, 4).join('; ')} ${JSON.stringify({ lit, live })}`);
+        }
+
         // the project page's Back link brings the filter back. The filter is the script's to apply, on the way out (it is
         // remembered when a project is opened, so it must be on by then) and on the way back: both are waited for, where a
         // fixed 100ms each had run out before a script 300ms late.

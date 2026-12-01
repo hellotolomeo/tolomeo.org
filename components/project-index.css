@@ -6,6 +6,13 @@ project-index {
   flex-wrap: wrap;
   align-items: flex-start;
   container-type: inline-size;
+  --index-awake: 0;
+  transition: --index-awake 0s linear 86400s;
+}
+
+project-index:is(:hover, :focus-within) {
+  --index-awake: 1;
+  transition: --index-awake 0s;
 }
 
 project-index section {
@@ -35,7 +42,7 @@ project-index .box {
   width: min(88cqw, 49.9733cqw * var(--a, 1.5));
   aspect-ratio: var(--a, 1.5);
   box-shadow: var(--frame-shadow);
-  transition: box-shadow 0.2s;
+  transition: box-shadow calc(0.2s * var(--index-awake));
 }
 
 @media (hover: hover) {
@@ -451,6 +458,12 @@ project-index .tag:hover {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
+}
+
+@property --index-awake {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
 
 @property --index-keep {
