@@ -79,7 +79,6 @@ project-index .head {
 }
 
 project-index .row {
-  cursor: pointer;
   align-content: center;
   align-items: baseline;
   min-height: 28px;
@@ -147,7 +146,6 @@ project-index .tags {
   transform: skewX(-6deg);
   margin-left: 15px;
   color: var(--tag);
-  cursor: auto;
 }
 
 project-index .tag {
@@ -325,15 +323,6 @@ project-index .tag:hover {
     white-space: nowrap;
   }
 
-  project-index .row .what {
-    cursor: auto;
-  }
-
-  project-index .row .what > .clip:first-child,
-  project-index .row .what::before {
-    cursor: pointer;
-  }
-
   project-index .years {
     max-width: calc(20cqw - 38px);
   }
@@ -410,6 +399,27 @@ project-index .tag:hover {
     transition: none;
   }
 
+}
+
+@media (scripting: enabled) {
+  project-index .row {
+    cursor: pointer;
+  }
+
+  project-index .tags {
+    cursor: auto;
+  }
+}
+
+@media (min-width: 720px) and (scripting: enabled) {
+  project-index .row .what {
+    cursor: auto;
+  }
+
+  project-index .row .what > .clip:first-child,
+  project-index .row .what::before {
+    cursor: pointer;
+  }
 }
 
 @media (min-width: 720px) and (hover: none) {

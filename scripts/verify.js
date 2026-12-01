@@ -5737,6 +5737,38 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         await context.close();
     }
 
+    // Without JavaScript nothing but the title answers a click in a row, so no part of the row may show the pointer that
+    // promises one (the site's rule, as for a picture that opens on a double click): with scripting off the row's date, its
+    // empty title column and the row itself show the ordinary cursor, at 1366 × 710 and 390 × 844, and a click on the date
+    // stays on the page; with scripting on they show the pointer (the title is a link either way).
+    {
+        const cursors = async (scripts, width, height) => {
+            const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, javaScriptEnabled: scripts });
+            const page = await context.newPage();
+            await page.goto(`${base}/`);
+            if (scripts) await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const at = await page.evaluate(() => {
+                const r = document.querySelector('project-index .row:not(.child)');
+                r.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const c = (el) => getComputedStyle(el).cursor;
+                const y = r.querySelector('.years').getBoundingClientRect();
+                return { cursors: [c(r), c(r.querySelector('.years')), c(r.querySelector('.what')), c(r.querySelector('.clip')), c(r.querySelector('.line'))], title: c(r.querySelector('.title')), x: y.left + 2, y: y.top + y.height / 2 };
+            });
+            await page.mouse.click(at.x, at.y);
+            await page.waitForTimeout(300);
+            at.url = new URL(page.url()).pathname;
+            await context.close();
+            return at;
+        };
+        const off = [];
+        for (const [width, height] of [[1366, 710], [390, 844]]) {
+            const [no, yes] = [await cursors(false, width, height), await cursors(true, width, height)];
+            if (no.cursors.some(c => c === 'pointer') || no.title !== 'pointer' || no.url !== '/') off.push(`${width}px, scripting off: ${JSON.stringify(no)}`);
+            if (yes.cursors[0] !== 'pointer' || yes.cursors[1] !== 'pointer' || yes.title !== 'pointer') off.push(`${width}px, scripting on: ${JSON.stringify(yes.cursors)}`);
+        }
+        check('6. with JavaScript off no part of a row but its title shows the pointer, and a click on its date stays on the page; with JavaScript on the row and its date show it (1366 × 710, 390 × 844)', off.length === 0, off.join(' | '));
+    }
+
     // 4. a touch screen, 390px wide: a project page scrolls freely (no snapping), its sets one
     // under the other, and no photo shows through the header it passes under; a double tap opens a photo.
     {
