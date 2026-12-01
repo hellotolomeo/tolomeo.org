@@ -1711,7 +1711,10 @@ try {
             // The highlight follows the pointer, not the columns' focus: from 720px a key or a click can give focus to a column
             // itself (`.scroll`, `.rows`: no project's), and that leaves `on` where the pointer put it. The pointer on a row's
             // date, then Home; on a thumbnail, then Home; on the spot between a row's two columns, then a click there; on a
-            // row's date, then a press and release of the right button.
+            // row's date, then a press and release of the right button. Whatever had focus before: the click and the right-button
+            // press once more with focus first on a tag of another row (clicked twice: the filter on, then off) and once more with
+            // keyboard focus on another row's title; focus that leaves them for a column hands the highlight back to the pointer.
+            // Each is read two animation frames after the event, by when its handling has rendered.
             {
                 const tie = [];
                 const ons = () => page.evaluate(() => [...document.querySelectorAll('project-index .on:is(.row, .cell)')].map(e => e.id).sort().join());
@@ -1722,11 +1725,27 @@ try {
                     const box = document.querySelector(`#cell-${r.dataset.slug} .box`).getBoundingClientRect();
                     return { slug: r.dataset.slug, y: y.top + y.height / 2, date: years.left + 2, gap: r.querySelector('.clip').getBoundingClientRect().right + 7, cell: { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 } };
                 });
-                for (const [name, how] of [['Home on a date', 'date'], ['Home on a thumbnail', 'cell'], ['a click between the columns', 'gap'], ['a right-button press on a date', 'right']]) {
+                const frames = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                const cases = [['Home on a date', 'date'], ['Home on a thumbnail', 'cell'], ['a click between the columns', 'gap'], ['a right-button press on a date', 'right']];
+                const runs = [...cases.map(c => [...c, '']), ...cases.slice(2).map(c => [...c, 'tag']), ...cases.slice(2).map(c => [...c, 'title'])];
+                for (const [name, how, first] of runs) {
                     await page.goto(`${base}/`);
                     await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
                     await page.evaluate(() => document.fonts.ready.then(() => true));
                     const at = await spot();
+                    // Focus first elsewhere in the list: a tag of another row, clicked twice, or that row's title, from the keyboard.
+                    const other = await page.evaluate(s => [...document.querySelectorAll('project-index .row:not(.child)')].find(r => r.dataset.slug !== s && r.querySelector('.tag'))?.dataset.slug, at.slug);
+                    if (first === 'tag') {
+                        await page.click(`#row-${other} .tag`);
+                        await page.waitForFunction(() => location.search !== '', null, { timeout: 5000 }).catch(() => {});
+                        await page.click(`#row-${other} .tag`);
+                        await page.waitForFunction(() => location.search === '', null, { timeout: 5000 }).catch(() => {});
+                    } else if (first === 'title') {
+                        await page.mouse.move(1, 1);
+                        await page.focus(`#row-${other} .title`);
+                    }
+                    const had = await page.evaluate(() => document.activeElement.localName + '.' + document.activeElement.className);
+                    if (first && !had.includes(first)) tie.push(`${name}, after ${first} focus: focus was on ${had}`);
                     const [x, y] = how === 'cell' ? [at.cell.x, at.cell.y] : [how === 'gap' ? at.gap : at.date, at.y];
                     await page.mouse.move(1, 1);
                     await page.mouse.move(x, y, { steps: 2 });
@@ -1735,14 +1754,14 @@ try {
                     if (how === 'gap') await page.mouse.click(x, y);
                     else if (how === 'right') { await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); }
                     else await page.keyboard.press('Home');
-                    await page.waitForTimeout(100);
+                    await frames();
                     const after = await ons();
                     const want = [`cell-${at.slug}`, `row-${at.slug}`].join();
-                    if (before !== want || after !== want) tie.push(`${name}: ${before || 'none'} → ${after || 'none'} (${await page.evaluate(() => document.activeElement.localName + '.' + document.activeElement.className)})`);
+                    if (before !== want || after !== want) tie.push(`${name}${first ? `, after ${first} focus` : ''}: ${before || 'none'} → ${after || 'none'} (${await page.evaluate(() => document.activeElement.localName + '.' + document.activeElement.className)})`);
                 }
                 await page.keyboard.press('Escape');
                 await page.mouse.move(1, 1);
-                check('6. a column that takes focus (a key, a click on no link or button, a right-button press) leaves the highlight where the pointer put it: on its row and its thumbnail (Home on a date, Home on a thumbnail, a click between a row\'s columns, a right-button press on a date; 1366 × 710)', tie.length === 0, tie.join(' | '));
+                check('6. a column that takes focus (a key, a click on no link or button, a right-button press) leaves the highlight where the pointer put it: on its row and its thumbnail (Home on a date, Home on a thumbnail, a click between a row\'s columns, a right-button press on a date; the click and the press also with focus first on another row\'s tag and on another row\'s title; 1366 × 710)', tie.length === 0, tie.join(' | '));
             }
 
             await page.setViewportSize({ width: 1280, height: 720 });

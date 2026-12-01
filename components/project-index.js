@@ -25,6 +25,8 @@ class ProjectIndex extends BaseComponent {
     static events = [];
     // hover: the project whose row and thumbnail are highlighted (pointer on either, or focus).
     state = { hover: '' };
+    // The project whose row or cell the pointer is on ('' when it is outside the list): not state, it renders nothing.
+    under = '';
 
     connectedCallback() {
         this.addEventListener('click', e => this.click(e), { signal: this.signal });
@@ -32,16 +34,24 @@ class ProjectIndex extends BaseComponent {
         // start the browser's autoscroll there, which it does not start on a link either.
         this.addEventListener('mousedown', e => { if (e.button === 1 && this.roomLink(e)) e.preventDefault(); }, { signal: this.signal });
         this.addEventListener('auxclick', e => { if (e.button === 1) this.follow(e); }, { signal: this.signal });
-        this.addEventListener('mouseover', e => this.point(e.target), { signal: this.signal });
-        this.addEventListener('mouseleave', () => { this.pointAt(''); this.column = null; }, { signal: this.signal });
+        this.addEventListener('mouseover', e => { this.under = slugOf(e.target); this.point(e.target); }, { signal: this.signal });
+        this.addEventListener('mouseleave', () => { this.under = ''; this.pointAt(''); this.column = null; }, { signal: this.signal });
         this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
         // Focus in a row or a cell highlights it; focus that lands on one of the two columns themselves (a key, a click on
         // a spot of the list that is no link or button) is no project's, and leaves the highlight with the pointer.
         this.addEventListener('focusin', e => { if (e.target.closest?.('[data-slug]')) this.point(e.target); }, { signal: this.signal });
-        // After the event: a morph that removes the focused row fires focusout mid-morph,
-        // and a render must never start inside another.
-        this.addEventListener('focusout', () => queueMicrotask(() => { if (!this.contains(document.activeElement)) this.pointAt(''); }), { signal: this.signal });
+        // Focus that leaves a row or a cell hands the highlight back to the pointer: to the project it is on, or to none when
+        // it is outside the list, whatever focus goes to (a column, the page, another window). Not when focus goes to
+        // another row or cell: its own focusin highlights that one. After the event: a morph that removes the focused row
+        // fires focusout mid-morph, and a render must never start inside another; and a focusout from the browser runs its
+        // microtask before the focusin that follows, while focus is on no element, so where focus is going is read from the
+        // event, and once more from the page when the microtask runs.
+        this.addEventListener('focusout', (e) => {
+            const toRow = (el) => Boolean(el && this.contains(el) && slugOf(el));
+            if (toRow(e.relatedTarget)) return;
+            queueMicrotask(() => { if (!toRow(document.activeElement)) this.pointAt(this.under); });
+        }, { signal: this.signal });
         window.addEventListener('popstate', () => {
             const filter = this.fromUrl();
             remember(filter);
@@ -114,7 +124,7 @@ class ProjectIndex extends BaseComponent {
 
     // The highlight follows the pointer (or focus) over a thumbnail or a row.
     point(target) {
-        this.pointAt(target.closest?.('[data-slug]')?.dataset.slug ?? '');
+        this.pointAt(slugOf(target));
     }
 
     pointAt(hover) {
@@ -176,6 +186,11 @@ class ProjectIndex extends BaseComponent {
 // ?filter=a,b with each tag encoded; '' when nothing is active.
 function query(filter) {
     return filter.length ? `?filter=${filter.map(encodeURIComponent).join(',')}` : '';
+}
+
+// The project of the row or cell an element is in, or ''.
+function slugOf(el) {
+    return el?.closest?.('[data-slug]')?.dataset.slug ?? '';
 }
 
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
