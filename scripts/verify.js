@@ -759,9 +759,14 @@ const madeUpCss = coversCss(madeUp, { TAG_COLOR: '#000' });
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.otf': 'font/otf', '.json': 'application/json', '.txt': 'text/plain', '.ico': 'image/x-icon' };
 // `held`: what a server answers with from memory instead of a file of dist/, by path (the made-up
 // site further down has such a server; the site's own has nothing held, and is dist/ and no more).
-const serve = async (held = new Map()) => {
+// `cache`: a Cache-Control header for every answer (the check of what the home page fetches ahead serves
+// dist/ as GitHub Pages does, `max-age=600`; the site's own server sends none). `log`: a list that every
+// request is added to, its path and its Sec-Purpose header (`prefetch` for what the browser fetches ahead).
+const serve = async (held = new Map(), { cache = '', log = null } = {}) => {
     const server = createServer((req, res) => {
         const { pathname } = new URL(req.url, 'http://x');
+        log?.push({ path: pathname, purpose: req.headers['sec-purpose'] ?? '' });
+        if (cache) res.setHeader('Cache-Control', cache);
         if (held.has(pathname)) {
             res.writeHead(200, { 'Content-Type': TYPES[extname(pathname) || '.html'] ?? 'application/octet-stream' });
             return res.end(held.get(pathname));
@@ -3846,6 +3851,119 @@ try {
                     }
                 }
                 check(`a page fetches ahead exactly the font files its text is drawn with, at 390 and 1366px (${[...told].map(([name, files]) => `${name}: ${files}`).join('; ')})`, wrong.length === 0 && told.size === kinds.length, wrong.slice(0, 4).join(' | '));
+            }
+            // The home page fetches ahead what a project page needs (1 Dec 2026, the owner, of opening a project: "it just feels
+            // right now like going from project list to project detail takes awhile"; on the picks put to the owner: "i'd go with
+            // your picks"): a <link rel="prefetch"> for each file of the site that a project page loads and the home page does not,
+            // and one speculation rule that prefetches a project's page while its link is pointed at or pressed (shared/pages/index.html).
+            {
+                const home = await (await fetch(`${base}/`)).text();
+                // The list is worked out, never written here: the files of the site every project page loads (each page in a context
+                // whose cache is off, so that every file it uses is asked for), less those the home page loads with its lines taken
+                // out. Pictures and fonts are not on it: photos are not fetched ahead (the owner, 1 Dec 2026), the fonts are the
+                // home page's own. A file a later step adds to a project page, or takes from it, makes this fail until the lines follow.
+                const loaded = async (path, strip = false) => {
+                    const context = await browser.newContext({ viewport: { width: 1366, height: 710 }, deviceScaleFactor: 1 });
+                    const p = await context.newPage();
+                    const got = new Set();
+                    await p.route('**/*', async (route) => {
+                        if (strip && new URL(route.request().url()).pathname === path && route.request().isNavigationRequest()) {
+                            const r = await route.fetch();
+                            return route.fulfill({ response: r, body: (await r.text()).replace(/<link rel="prefetch"[^>]*>\s*/g, '').replace(/<script type="speculationrules">[\s\S]*?<\/script>\s*/g, '') });
+                        }
+                        return route.continue();
+                    });
+                    p.on('request', (r) => { const u = new URL(r.url()); if (u.origin === base) got.add(u.pathname); });
+                    await p.goto(base + path);
+                    await p.waitForLoadState('networkidle');
+                    if (path !== '/') await slidesReady(p);
+                    await context.close();
+                    return [...got].filter(f => f !== path && !f.startsWith('/images/') && !/\.(woff2|jpe?g|png|webp|gif|svg|ico)$/i.test(f));
+                };
+                const own = await loaded('/', true);
+                const needed = new Set();
+                const kinds = {};
+                for (const p of published) {
+                    const files = await loaded(`/projects/${p.data.slug}/`);
+                    files.forEach(f => needed.add(f));
+                    if (scripted(p)) kinds.scripted = files;
+                }
+                const want = [...needed].filter(f => !own.includes(f)).sort();
+                const ahead = [...home.matchAll(/<link rel="prefetch" href="([^"]*)">/g)].map(m => m[1]);
+                const missing = want.filter(f => !ahead.includes(f));
+                const extra = ahead.filter(f => !want.includes(f));
+                const several = (kinds.scripted ?? []).filter(f => !own.includes(f)).sort();
+                check(`the home page fetches ahead (<link rel="prefetch">) exactly the files of the site that a project page loads and the home page does not, each once, worked out in the browser from every project page and the home page without those lines (${ahead.length}: ${ahead.join(', ')}); a page with a set of several photos loads all of them`,
+                    want.length > 0 && missing.length === 0 && extra.length === 0 && new Set(ahead).size === ahead.length && several.join() === want.join(),
+                    `${missing.length ? `missing ${missing.join(', ')}` : ''}${extra.length ? `; not needed ${extra.join(', ')}` : ''}${several.join() === want.join() ? '' : `; a page with a set of several photos loads ${several.join(', ')}`}`);
+
+                // The lines and the rule are on the home page (both its addresses) and on no other page; the rule is valid JSON and
+                // says one thing: prefetch, not prerender, of the pages under /projects/<slug>/ when a link to one is pointed at or
+                // pressed (`moderate`). It is the site's one inline block.
+                const RULE = { prefetch: [{ where: { href_matches: '/projects/:slug/' }, eagerness: 'moderate' }] };
+                const wrong = [];
+                for (const route of routes) {
+                    const html = await (await fetch(base + route)).text();
+                    const lines = [...html.matchAll(/<link rel="prefetch"[^>]*>/g)].length;
+                    const blocks = [...html.matchAll(/<script type="speculationrules">([\s\S]*?)<\/script>/g)].map(m => m[1]);
+                    const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>/g)].length;
+                    if (HOME_ROUTES.includes(route)) {
+                        let rule = null;
+                        try { rule = JSON.parse(blocks[0]); } catch { rule = null; }
+                        if (lines !== want.length || blocks.length !== 1 || inline !== 1 || JSON.stringify(rule) !== JSON.stringify(RULE)) wrong.push(`${route}: ${lines} prefetch lines, ${blocks.length} rule blocks (${blocks[0]?.trim()}), ${inline} inline scripts`);
+                    } else if (lines || blocks.length || inline || /prefetch|prerender/.test(html)) wrong.push(`${route}: ${lines} prefetch lines, ${blocks.length} rule blocks, ${inline} inline scripts`);
+                }
+                check(`the home page, at both its addresses, holds the prefetch lines and one <script type="speculationrules"> block, valid JSON with exactly one rule (prefetch of /projects/:slug/, eagerness moderate), its one inline block; no other page holds either (${routes.length} routes)`, wrong.length === 0, wrong.slice(0, 4).join(' | '));
+
+                // In the browser, against dist/ served as GitHub Pages serves it (Cache-Control: max-age=600), every request logged.
+                const log = [];
+                const pages = await serve(new Map(), { cache: 'max-age=600', log });
+                const at = `http://127.0.0.1:${pages.address().port}`;
+                const context = await browser.newContext({ viewport: { width: 1366, height: 710 }, deviceScaleFactor: 1 });
+                const p = await context.newPage();
+                const asked = (path) => log.filter(e => e.path === path);
+                const settle = async (path, n) => { for (let i = 0; i < 40 && asked(path).length < n; i++) await p.waitForTimeout(50); };
+                await p.goto(at + '/');
+                await p.waitForLoadState('networkidle');
+                for (const f of ahead) await settle(f, 1);
+                const early = ahead.filter(f => asked(f).length !== 1 || asked(f)[0].purpose !== 'prefetch');
+                // Pointing at what is not a project's link fetches no page: a tag, each of the intro's links.
+                const docs = () => log.filter(e => /^\/(projects\/[^/]+\/|info\/|collaborations\/)?$/.test(e.path) && e.path !== '/').length;
+                const quiet = [];
+                const pointed = [];
+                for (const sel of ['project-index .tag', ...(await p.$$eval('.site-head a', as => as.map((_, i) => `.site-head a >> nth=${i}`)))]) {
+                    const before = docs();
+                    await p.hover(sel);
+                    await p.waitForTimeout(600);
+                    pointed.push(sel);
+                    if (docs() !== before) quiet.push(`${sel}: ${log.slice(-3).map(e => e.path).join(', ')}`);
+                }
+                // A row's title, pointed at for longer than the rule's wait (Chromium's `moderate`: 200ms): its page is fetched
+                // once, and a click then opens it without a second fetch of the page; the files fetched ahead are not asked for
+                // again. The page opened so is a page opened by a link like any other (its navigation type, its referrer).
+                const target = published.find(q => scripted(q) && listed.indexOf(q.data.slug) >= 0 && listed.indexOf(q.data.slug) < 20) ?? published.find(scripted);
+                const doc = `/projects/${target.data.slug}/`;
+                await p.hover(`#row-${target.data.slug} .title`);
+                await settle(doc, 1);
+                await p.waitForTimeout(300);
+                const fetchedAhead = asked(doc).map(e => e.purpose).join();
+                await p.click(`#row-${target.data.slug} .title`, { noWaitAfter: true });
+                await p.waitForURL(at + doc, { waitUntil: 'load' });
+                await slidesReady(p);
+                await p.waitForLoadState('networkidle');
+                const opened = await p.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; return { type: n.type, referrer: document.referrer }; });
+                const again = ahead.filter(f => asked(f).length !== 1);
+                // `back` on a project page fetches nothing ahead: no page but the home page has the rule.
+                const beforeBack = log.length;
+                await p.hover('.back a');
+                await p.waitForTimeout(600);
+                const backFetched = log.slice(beforeBack).map(e => e.path);
+                await context.close();
+                pages.closeAllConnections();
+                await new Promise(r => pages.close(r));
+                check(`on the home page (1366 × 710, served with GitHub Pages' max-age=600) the files are fetched ahead once each; pointing at a row's title for longer than the rule's wait fetches its project's page once, and the click then opens it without fetching the page again, a page opened by a link (navigation type navigate, the home page its referrer) that takes every file fetched ahead from that fetch; pointing at a tag or the intro's links (${pointed.length - 1}) fetches no page, nor does back on the project page (${target.data.slug})`,
+                    early.length === 0 && quiet.length === 0 && fetchedAhead === 'prefetch' && asked(doc).length === 1 && opened.type === 'navigate' && opened.referrer === `${at}/` && again.length === 0 && backFetched.length === 0,
+                    JSON.stringify({ early, quiet, page: fetchedAhead, asked: asked(doc).length, opened, again: again.map(f => `${f} ${asked(f).length}x`), back: backFetched }));
             }
             // "back" is a word 28 to 37px wide and 15 to 20px tall: little to aim a finger at. The link answers 12px beyond the
             // word on either side and over a height of 44px, by an unseen box of its own (`.back a::before` in client/site.css), as

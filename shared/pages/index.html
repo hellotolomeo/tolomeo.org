@@ -4,6 +4,17 @@
 <script src="/lib/vendor/nunjucks.min.js" defer></script>
 <script src="/lib/vendor/idiomorph.min.js" defer></script>
 <script type="module" src="/client/main.js"></script>
+{#- Fetched ahead for the project page a visitor is about to open (CLAUDE.md, "Fetched ahead"): the files of the site a project page loads and this page does not, and a project's page itself while its link is pointed at or pressed. The block is data for the browser, not a script; it is the site's one inline block. -#}
+<link rel="prefetch" href="/client/project.css">
+<link rel="prefetch" href="/client/slides.css">
+<link rel="prefetch" href="/components/project-slides.css">
+<link rel="prefetch" href="/client/zoom.js">
+<link rel="prefetch" href="/client/project.js">
+<link rel="prefetch" href="/components/project-slides.html">
+<link rel="prefetch" href="/components/project-slides.js">
+<script type="speculationrules">
+{"prefetch": [{"where": {"href_matches": "/projects/:slug/"}, "eagerness": "moderate"}]}
+</script>
 {% endblock %}
 {% block content %}
 <header class="site-head">
