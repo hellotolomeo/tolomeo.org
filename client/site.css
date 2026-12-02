@@ -260,7 +260,7 @@ project-slides .frame {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px 24px 14px;
+  padding: 12px 24px;
   background: rgb(242 242 242 / 0.65);
   pointer-events: none !important;
 }
@@ -284,11 +284,6 @@ project-slides .frame {
   }
 }
 
-.gallery-under .dots {
-  width: 100%;
-  pointer-events: auto;
-}
-
 .gallery-caption {
   max-width: 560px;
   margin: 0;
@@ -298,10 +293,6 @@ project-slides .frame {
   text-align: center;
   text-wrap: balance;
   pointer-events: auto;
-}
-
-.dots + .gallery-caption {
-  margin-top: 4px;
 }
 
 .dots {
