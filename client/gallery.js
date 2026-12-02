@@ -11,6 +11,9 @@ const PREV = '<svg aria-hidden="true" class="gallery-chevron" width="12.4" heigh
 const NEXT = '<svg aria-hidden="true" class="gallery-chevron" width="12.4" height="14.3" viewBox="0 0 16.5 19"><path d="M0.388 0.642 L15.05 9.5 L0.388 18.358"></path></svg>';
 const CLOSE = '<svg aria-hidden="true" class="gallery-close" width="12.4" height="12.4" viewBox="0 0 16 16"><path d="M1 1 L15 15 M15 1 L1 15"></path></svg>';
 const HELD = new Set(['PageUp', 'PageDown', 'Home', 'End', ' ']);
+// How long (ms) the controls stay without interaction before they fade: GALLERY_IDLE of site.config.js,
+// printed by the server on this script's own tag.
+const IDLE = Number(document.querySelector('script[src$="/client/gallery.js"]')?.dataset.idle) || 3000;
 let loading = null;
 let busy = false;
 
@@ -110,6 +113,9 @@ async function show(frame) {
         arrowPrevSVG: PREV,
         arrowNextSVG: NEXT,
         mainClass: 'gallery',
+        // A tap on the picture on a touch screen shows the controls when they have faded and hides them
+        // when they show (PhotoSwipe's own toggle, kept in step with the fade below).
+        tapAction: () => (shown() ? fade(true) : wake()),
         // No room is kept round the picture (2 Dec 2026, the owner: "Can we full screen it? captions can
         // be on a semi transparent bar over the fullscreen image"): the controls and the bar lie over it.
         padding: { top: 0, bottom: 0, left: 0, right: 0 },
@@ -192,6 +198,50 @@ async function show(frame) {
     pswp.on('close', () => {
         window.removeEventListener('resize', relayout);
         cancelAnimationFrame(tick);
+    });
+
+    // The controls over the picture (the bar, the close button, the arrows: PhotoSwipe's `.pswp__hide-on-
+    // close` elements, shown while the root is `pswp--ui-visible`) fade after IDLE ms without interaction
+    // (2 Dec 2026, the owner: "maybe dots, caption and x fade until you're interacting?"), never while one
+    // of them is pointed at or a control has keyboard focus, and come back on any interaction: a real
+    // movement of the pointer, a press, a key, the wheel, a finger that moves, a step to another photo.
+    // While faded they take no click (PhotoSwipe's own rule for them).
+    let idle = 0;
+    let lastX = NaN;
+    let lastY = NaN;
+    const shown = () => pswp.element?.classList.contains('pswp--ui-visible');
+    const inUse = () => Boolean(pswp.element?.querySelector('.pswp__hide-on-close:hover, .pswp__hide-on-close :focus-visible'));
+    const fade = (now = false) => {
+        clearTimeout(idle);
+        if (!now && inUse()) { idle = setTimeout(fade, IDLE); return; }
+        if (!pswp.opener.isClosing && !pswp.isDestroying) pswp.element?.classList.remove('pswp--ui-visible');
+    };
+    const wake = () => {
+        if (pswp.opener.isClosing || pswp.isDestroying) return;
+        pswp.element?.classList.add('pswp--ui-visible');
+        clearTimeout(idle);
+        idle = setTimeout(fade, IDLE);
+    };
+    const moved = (e) => {
+        if (e.clientX === lastX && e.clientY === lastY) return;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        // A finger that moves (a swipe, a pinch) wakes them; a finger that only taps is PhotoSwipe's tap.
+        if (e.pointerType !== 'touch' || e.buttons) wake();
+    };
+    const pressed = (e) => { if (e.pointerType !== 'touch') wake(); };
+    pswp.on('bindEvents', () => {
+        pswp.element.addEventListener('pointermove', moved);
+        pswp.element.addEventListener('pointerdown', pressed);
+        pswp.element.addEventListener('wheel', wake, { passive: true });
+        pswp.element.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) wake(); });
+    });
+    window.addEventListener('keydown', wake);
+    pswp.on('change', wake);
+    pswp.on('openingAnimationEnd', wake);
+    pswp.on('close', () => {
+        clearTimeout(idle);
+        window.removeEventListener('keydown', wake);
     });
 
     // While the full view is open the page behind it stays as it is: the keys that would scroll it.

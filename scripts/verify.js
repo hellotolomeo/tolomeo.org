@@ -359,9 +359,10 @@ const slideSizesPx = (sizes, vw, vh) => {
 };
 // The full view (client/gallery.js, PhotoSwipe's core): the browser's window (never the whole screen), the picture as large as it
 // allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with the dots (a 24px row, 8px
-// from the bar's top) and the caption under them (4px), 14px from the bottom, 24px from the sides; the caption's widest,
+// from the bar's top) and the caption under them (4px), 14px from the bottom, 24px from the sides (2 Dec 2026, the owner: "the
+// caption bar needs to be .65 opacity and text color #444"; on the bar the dots are #777, the current one #333); the caption's widest,
 // and what it shows, read in the page.
-const VIEW = { wide: 900, bar: 'rgba(242, 242, 242, 0.8)', top: 8, bottom: 14, side: 24, gap: 4, caption: 560 };
+const VIEW = { wide: 900, bar: 'rgba(242, 242, 242, 0.65)', ink: 'rgb(68, 68, 68)', dot: 'rgb(119, 119, 119)', here: 'rgb(51, 51, 51)', top: 8, bottom: 14, side: 24, gap: 4, caption: 560 };
 const fullView = () => {
     const root = document.querySelector('.pswp');
     const a = document.activeElement;
@@ -396,7 +397,7 @@ const fullView = () => {
         under: r(bar),
         bar: bar && r(bar) ? [cs(bar).backgroundColor, cs(bar).paddingTop, cs(bar).paddingBottom, cs(bar).paddingLeft].join(' ') : '',
         dotsBox: r(root?.querySelector('.gallery-under .dots')),
-        dots: dots.map(d => ({ name: d.getAttribute('aria-label'), tab: d.tabIndex, current: d.getAttribute('aria-current') === 'true', box: r(d) })),
+        dots: dots.map(d => ({ name: d.getAttribute('aria-label'), tab: d.tabIndex, current: d.getAttribute('aria-current') === 'true', box: r(d), colour: getComputedStyle(d, '::before').backgroundColor })),
         index: dots.length ? dots.findIndex(d => d.getAttribute('aria-current') === 'true') : (root ? 0 : -1),
         caption: caption && !caption.hidden ? { text: caption.textContent.replace(/\s+/g, ' ').trim(), html: caption.innerHTML, box: r(caption), color: cs(caption).color, size: cs(caption).fontSize, line: cs(caption).lineHeight } : null,
         page: set?.state?.index ?? null,
@@ -443,6 +444,7 @@ const viewOff = (v, want) => {
     if (want.count > 1) {
         if (!v.dotsBox || !near(v.dotsBox.top, at) || !near(v.dotsBox.height, 24)) off.push(`the dots at ${v.dotsBox?.top}, not ${at}, the bar's top and 8px`);
         if (v.dots.length !== want.count) off.push(`${v.dots.length} dots for ${want.count} photos`);
+        if (v.dots.some(d => d.colour !== (d.current ? VIEW.here : VIEW.dot))) off.push(`the dots ${[...new Set(v.dots.map(d => `${d.current ? 'current ' : ''}${d.colour}`))].join(', ')}`);
         at = (v.dotsBox?.bottom ?? NaN) + VIEW.gap;
     } else if (v.dots.length || v.dotsBox) off.push('dots for one picture');
     if (want.caption) {
@@ -450,7 +452,7 @@ const viewOff = (v, want) => {
         else {
             if (!near(v.caption.box.top, at)) off.push(`the caption at ${v.caption.box.top}, not ${at}`);
             if (!near(v.caption.box.bottom, v.vh - VIEW.bottom) || v.caption.box.width > Math.min(v.vw - 2 * VIEW.side, VIEW.caption) + 0.6 || !near((v.caption.box.left + v.caption.box.right) / 2, v.vw / 2)) off.push(`the caption from ${v.caption.box.left} to ${v.caption.box.right}, down to ${v.caption.box.bottom}`);
-            if (v.caption.color !== want.color || v.caption.size !== (wide ? '11.5px' : '14.5px') || v.caption.line !== (wide ? '13.5px' : '17.5px')) off.push(`the caption ${v.caption.size} / ${v.caption.line} in ${v.caption.color}`);
+            if (v.caption.color !== VIEW.ink || v.caption.size !== (wide ? '11.5px' : '14.5px') || v.caption.line !== (wide ? '13.5px' : '17.5px')) off.push(`the caption ${v.caption.size} / ${v.caption.line} in ${v.caption.color}`);
         }
     } else {
         if (v.caption) off.push(`a caption "${v.caption.text}" where the page has none`);
@@ -1450,6 +1452,8 @@ try {
             const loads = [...body.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map(m => m[1].split('/').pop());
             const wantLoads = [...(photos(p).length ? ['gallery.js'] : []), ...(scripted(p) ? ['nunjucks.min.js', 'idiomorph.min.js', 'project.js'] : [])];
             if (loads.join() !== wantLoads.join()) scriptMisses.push(`${p.data.slug}: ${loads.join(', ') || 'none'}, not ${wantLoads.join(', ') || 'none'}`);
+            // The full view's idle time reaches the page on gallery.js's own tag, from site.config.js (GALLERY_IDLE), with no inline script.
+            if (photos(p).length && !body.includes(`<script type="module" src="/client/gallery.js" data-idle="${siteConfig.GALLERY_IDLE}"></script>`)) scriptMisses.push(`${p.data.slug}: gallery.js does not carry data-idle="${siteConfig.GALLERY_IDLE}" (GALLERY_IDLE of site.config.js)`);
             // The arrows: to the project before and the one after in the home page's list, none at either end.
             const at = listed.indexOf(p.data.slug);
             for (const [side, word, to] of [['prev', 'Previous', listed[at - 1]], ['next', 'Next', listed[at + 1]]]) {
@@ -1469,7 +1473,7 @@ try {
         check('1+3. every project page has every photo and caption in the HTML, one slideshow per set', photoMisses.length === 0, photoMisses.join(', '));
         check(`3. every project's information prints its own type, role, client and years and its details, each on a line and none for what is empty, the details in their blocks, its description if it has one, and nothing else but the links to its neighbours: not its title (${published.filter(p => detailsOf(p).length).length} project${published.filter(p => detailsOf(p).length).length === 1 ? '' : 's'} with details)`, infoMisses.length === 0, infoMisses.slice(0, 4).join('; '));
         check(`3. every project page's two words lead to the project before and the one after in the Index's order, "previous" and "next" in the HTML and each named after the project it opens, with none before the first or after the last (${listed.length} projects)`, listed.length === published.length && arrowMisses.length === 0, arrowMisses.slice(0, 4).join('; '));
-        check(`3. every project page with a photo loads client/gallery.js, a page whose sets hold a photo to move to the slideshow's scripts as well, and a page without photos no script (${published.filter(p => photos(p).length).length} pages with photos, ${published.filter(scripted).length} with a slideshow to move)`, scriptMisses.length === 0, scriptMisses.slice(0, 4).join('; '));
+        check(`3. every project page with a photo loads client/gallery.js, its tag carrying the full view's idle time of site.config.js (data-idle="${siteConfig.GALLERY_IDLE}"), a page whose sets hold a photo to move to the slideshow's scripts as well, and a page without photos no script (${published.filter(p => photos(p).length).length} pages with photos, ${published.filter(scripted).length} with a slideshow to move)`, scriptMisses.length === 0, scriptMisses.slice(0, 4).join('; '));
 
         // The page template with each field emptied in turn (the content need not have such a project).
         {
@@ -1612,7 +1616,7 @@ try {
                 const sheets = [...body.matchAll(/<link rel="stylesheet" href="([^"]*)">/g)].map(m => m[1]);
                 const scripts = [...body.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map(m => m[1]);
                 const wantScripts = want.image ? ['/client/gallery.js'] : [];
-                if (!sheets.includes('/client/site.css') || !sheets.includes('/client/sheet.css') || sheets.includes('/client/figures.css') !== Boolean(want.image) || sheets.some(href => /project|slides/.test(href)) || scripts.join() !== wantScripts.join() || (want.image && !/<script type="module" src="\/client\/gallery\.js"><\/script>/.test(body)) || /<script(?![^>]*\ssrc=)/.test(body)) loads.push(`/${s.name}/: stylesheets ${sheets.join(', ')}; scripts ${scripts.join(', ') || 'none'}`);
+                if (!sheets.includes('/client/site.css') || !sheets.includes('/client/sheet.css') || sheets.includes('/client/figures.css') !== Boolean(want.image) || sheets.some(href => /project|slides/.test(href)) || scripts.join() !== wantScripts.join() || (want.image && !body.includes(`<script type="module" src="/client/gallery.js" data-idle="${siteConfig.GALLERY_IDLE}"></script>`)) || /<script(?![^>]*\ssrc=)/.test(body)) loads.push(`/${s.name}/: stylesheets ${sheets.join(', ')}; scripts ${scripts.join(', ') || 'none'}`);
             }
             check(`1+3. the About and Collaborations pages answer with their own words and no others: the tab title and the header's title (not a link), every paragraph of the text, the picture the content names with the description the content gives it and no other, the caption and the footnote where the content has them; their description for search engines is the home page's, and each names its own address as the canonical one (${sheetFronts.map(s => `/${s.name}/`).join(', ')})`, wrong.length === 0, wrong.join(' | '));
             check('3. the About and Collaborations pages load the site\'s stylesheet and client/sheet.css, not the project pages\' stylesheets; with a picture also client/figures.css and client/gallery.js, as a module, and no other script', loads.length === 0, loads.join(' | '));
@@ -1669,7 +1673,7 @@ try {
                 const parts = { text: true, figure: true, picture: true, source: true, caption: true, note: true, zoom: true, rules: true, ...has };
                 const found = {
                     text: /<div class="text">/.test(page), figure: /<figure id="figure-x">/.test(page), picture: /<picture data-zoom>/.test(page), source: /<source\b/.test(page), caption: /<figcaption>/.test(page),
-                    note: /<div class="note">/.test(page), zoom: /<script type="module" src="\/client\/gallery\.js">/.test(page), rules: /href="\/client\/figures\.css"/.test(page),
+                    note: /<div class="note">/.test(page), zoom: /<script type="module" src="\/client\/gallery\.js"[^>]*>/.test(page), rules: /href="\/client\/figures\.css"/.test(page),
                 };
                 for (const [part, there] of Object.entries(parts)) if (found[part] !== there) wrong.push(`${name}: ${part} ${there ? 'missing' : 'printed'}`);
                 if (/<(div|figure|figcaption|p|picture)[^>]*>\s*<\/\1>/.test(page)) wrong.push(`${name}: an empty element`);
@@ -3235,8 +3239,8 @@ try {
                 !opened.full && opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} 1` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ full: opened.full, open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
             // Over the picture they must read on white and on black: the look of the chevrons on the page's photo (2 Dec 2026).
             const ink = await page.evaluate(() => getComputedStyle(document.body).color);
-            const overLook = `${ground} | drop-shadow(${ink} 0px 0px 1px) | 0.8`;
-            check('3. the full view is a dialog (aria-modal) named after the photo, with keyboard focus inside it; its only controls are "Close" and the arrows "Previous image" and "Next image" (none before the first photo), the site\'s chevron and a thin cross drawn in the ground colour with a soft edge of the text colour at 0.8, as on the page\'s photo, and the dots; no zoom button, no counter',
+            const overLook = `${ground} | drop-shadow(${ink} 0px 0px 1px) drop-shadow(${ink} 0px 0px 1px) drop-shadow(${ink} 0px 0px 0.5px) | 0.8`;
+            check('3. the full view is a dialog (aria-modal) named after the photo, with keyboard focus inside it; its only controls are "Close" and the arrows "Previous image" and "Next image" (none before the first photo), the site\'s chevron and a thin cross drawn in the ground colour with a soft edge of the text colour, doubled so that it reads on the ground beside a narrow picture, at 0.8, and the dots; no zoom button, no counter',
                 opened.role === 'dialog' && opened.modal === 'true' && opened.label === want[0].alt && opened.focusIn && opened.close?.[0] === 'Close' && opened.close?.[1] && opened.close?.[2] === overLook && !opened.zoomButton && !opened.counter
                 && opened.arrows[0]?.label === 'Previous image' && !opened.arrows[0].shown && opened.arrows[1]?.label === 'Next image' && opened.arrows[1].shown && opened.arrows[1].look === overLook && link !== ground, JSON.stringify({ role: opened.role, modal: opened.modal, label: opened.label, focus: opened.focus, close: opened.close, zoom: opened.zoomButton, counter: opened.counter, arrows: opened.arrows }));
             // The dots: one per photo, named as the page names them, one tab stop, the current one marked.
@@ -3386,6 +3390,114 @@ try {
                     if (!ok) raced.push(`${when}${when === 'inside' ? ` (opening: ${opening})` : ''}: in ${v.vw} × ${v.vh} the picture ${v.cur ? `${v.cur.width.toFixed(1)} × ${v.cur.height.toFixed(1)} at ${v.cur.left.toFixed(1)}, ${v.cur.top.toFixed(1)}` : 'missing'}, not ${w.toFixed(1)} × ${h.toFixed(1)} centred; ${v.others} other slide(s) in the window`);
                 }
                 check(`3. a window that changes size while the full view opens (inside the opening animation, just after it, and at rest, each to another size: ${Object.values(sizes).map(z => `${z.width} × ${z.height}`).join(', ')}) leaves the picture as large as the new window allows, centred in it, and no other slide in it`, raced.length === 0, raced.join(' | '));
+            }
+            // The controls over the picture (the bar with the dots and the caption, the close button, the arrows) fade after the idle
+            // time without interaction (2 Dec 2026, the owner: "maybe dots, caption and x fade until you're interacting?" and "ok try
+            // it"), and come back on any interaction. The idle time reaches the page on gallery.js's tag (data-idle, GALLERY_IDLE of
+            // site.config.js, held by the check of what a project page loads); here the page is served with it shortened to IDLE_TRY
+            // ms, the way it reaches the page, so that the check waits less. Read in the page: shown is the root's pswp--ui-visible
+            // and the close button's opacity at 1, faded is both gone and the close button no longer under the pointer's spot.
+            {
+                const IDLE_TRY = 900;
+                const fadeOff = [];
+                const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 } });
+                await ctx.route(`${base}/projects/${many.data.slug}/`, async (route) => {
+                    const r = await route.fetch();
+                    route.fulfill({ response: r, body: (await r.text()).replace(`data-idle="${siteConfig.GALLERY_IDLE}"`, `data-idle="${IDLE_TRY}"`) });
+                });
+                const p = await ctx.newPage();
+                await p.goto(`${base}/projects/${many.data.slug}/`);
+                await slidesReady(p);
+                const look = () => p.evaluate(() => {
+                    const root = document.querySelector('.pswp');
+                    const close = root?.querySelector('.pswp__button--close');
+                    const r = close?.getBoundingClientRect();
+                    const at = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+                    const bar = root?.querySelector('.gallery-under');
+                    return {
+                        shown: Boolean(root?.classList.contains('pswp--ui-visible')),
+                        opacity: close ? getComputedStyle(close.closest('.pswp__top-bar')).opacity : '',
+                        bar: bar ? getComputedStyle(bar).opacity : '',
+                        clickable: Boolean(at && close.contains(at)),
+                        transition: close ? getComputedStyle(close.closest('.pswp__top-bar')).transitionDuration : '',
+                    };
+                });
+                const settled = (want) => p.waitForFunction((want) => {
+                    const root = document.querySelector('.pswp');
+                    const top = root?.querySelector('.pswp__top-bar');
+                    return Boolean(root) && root.classList.contains('pswp--ui-visible') === want && getComputedStyle(top).opacity === (want ? '1' : getComputedStyle(top).opacity) && (want || Number(getComputedStyle(top).opacity) < 0.05);
+                }, want, { timeout: IDLE_TRY + 3000 }).then(() => true, () => false);
+                const faded = async (why) => { if (!(await settled(false))) fadeOff.push(`${why}: did not fade`); };
+                const backOn = async (why, act) => {
+                    await faded(`before ${why}`);
+                    await act();
+                    if (!(await settled(true))) fadeOff.push(`${why}: did not bring them back`);
+                };
+                await p.mouse.move(683, 300);
+                await p.click(`${top} .current .frame`);
+                await viewRest(p);
+                const opened = await look();
+                if (!opened.shown || opened.opacity !== '1' || opened.bar !== '1' || !opened.clickable) fadeOff.push(`on opening: ${JSON.stringify(opened)}`);
+                // A real movement starts the idle time afresh: half of it later they still show.
+                await p.mouse.move(700, 320);
+                const t0 = Date.now();
+                await p.waitForTimeout(IDLE_TRY / 2);
+                const early = await look();
+                if (!early.shown && Date.now() - t0 < IDLE_TRY) fadeOff.push('faded before the idle time');
+                await faded('after the idle time');
+                const gone = await look();
+                if (gone.clickable || gone.shown) fadeOff.push(`faded but still answering a click: ${JSON.stringify(gone)}`);
+                // A pointer event at the same place is no movement.
+                await p.evaluate(() => { const el = document.elementFromPoint(700, 320); el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 700, clientY: 320, pointerType: 'mouse' })); });
+                await p.waitForTimeout(150);
+                if ((await look()).shown) fadeOff.push('a pointer event at an unchanged position brought them back');
+                await backOn('a real movement of the pointer', () => p.mouse.move(720, 340));
+                await backOn('a key', () => p.keyboard.press('Shift'));
+                await backOn('the wheel', () => p.mouse.wheel(0, 40));
+                await backOn('a step to another photo', () => p.evaluate(() => document.querySelectorAll('.gallery-under .dot')[2].click()));
+                // In use: the pointer resting on the close button, then on the bar; keyboard focus on a dot.
+                for (const [what, sel] of [['the close button', '.pswp__button--close'], ['the bar', '.gallery-under .dots']]) {
+                    await p.hover(sel);
+                    await p.waitForTimeout(IDLE_TRY + 600);
+                    if (!(await look()).shown) fadeOff.push(`faded while the pointer rested on ${what}`);
+                }
+                await p.mouse.move(683, 200);
+                await faded('after the pointer left the bar');
+                await p.keyboard.press('Tab');
+                if (!(await settled(true))) fadeOff.push('keyboard focus coming to a control did not show them');
+                await p.evaluate(() => document.querySelector('.gallery-under .dot[aria-current="true"]').focus({ focusVisible: true }));
+                await p.waitForTimeout(IDLE_TRY + 600);
+                const focused = await p.evaluate(() => document.activeElement?.matches('.gallery-under .dot:focus-visible') ?? false);
+                if (focused && !(await look()).shown) fadeOff.push('faded while a dot had keyboard focus');
+                // A press (the last: its click zooms in), then zoomed in the bar is hidden.
+                await p.evaluate(() => document.activeElement?.blur());
+                await faded('before a press');
+                await p.mouse.move(683, 300);
+                await faded('before a press, the pointer moved');
+                const pic = await p.evaluate(fullView);
+                await p.mouse.move(pic.img.left + pic.img.width / 2, pic.img.top + pic.img.height / 3);
+                await faded('before a press, the pointer over the picture');
+                await p.mouse.down();
+                const down = await settled(true);
+                await p.mouse.up();
+                if (!down) fadeOff.push('a press did not bring them back');
+                await p.waitForFunction(() => document.querySelector('.pswp--zoomed-in'), null, { timeout: 3000 }).catch(() => {});
+                const zoomedBar = await p.evaluate(() => getComputedStyle(document.querySelector('.gallery-under')).visibility);
+                if (zoomedBar !== 'hidden') fadeOff.push(`zoomed in, the bar is ${zoomedBar}`);
+                await ctx.close();
+                // Under reduced motion they go at once.
+                const rctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, reducedMotion: 'reduce' });
+                await rctx.route(`${base}/projects/${many.data.slug}/`, async (route) => { const r = await route.fetch(); route.fulfill({ response: r, body: (await r.text()).replace(`data-idle="${siteConfig.GALLERY_IDLE}"`, `data-idle="${IDLE_TRY}"`) }); });
+                const rp = await rctx.newPage();
+                await rp.goto(`${base}/projects/${many.data.slug}/`);
+                await slidesReady(rp);
+                await rp.click(`${top} .current .frame`);
+                await viewRest(rp);
+                const reduced = await rp.evaluate(() => getComputedStyle(document.querySelector('.pswp__top-bar')).transitionDuration);
+                await rctx.close();
+                if (!/^0s(, 0s)*$/.test(reduced)) fadeOff.push(`under reduced motion the fade takes ${reduced}`);
+                check(`3. the full view's controls (the bar, the close button, the arrows) show on opening and fade after the idle time without interaction (here ${IDLE_TRY}ms, served as the page carries GALLERY_IDLE), not before; faded they take no click; a real movement of the pointer (not an event at an unchanged place), a key, the wheel, a step to another photo, keyboard focus and a press bring them back; they do not fade while the pointer rests on the close button or the bar, nor while a dot has keyboard focus; zoomed in the bar is hidden; under reduced motion they go at once`,
+                    fadeOff.length === 0, fadeOff.join(' | '));
             }
             // What had keyboard focus when the full view opened has it again when it closes. Opened by a click from a script:
             // a press of the mouse would itself take focus from the chevron.
@@ -7655,6 +7767,23 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await viewGone(page);
             const x = parseFloat(follows[0]?.match(/translate3d\((-?[\d.]+)px/)?.[1] ?? 'NaN');
             check(`3. on a touch screen a horizontal swipe in the full view follows the finger and goes on to the next photo, and the page's set follows (${many.data.slug})`, x < 0 && swiped.open === 1 && swiped.index === 1 && swiped.page === 1, JSON.stringify({ midway: follows[0], index: swiped.index, page: swiped.page }));
+            // A tap on the picture toggles the controls (PhotoSwipe's own tap, kept in step with the fade): shown, a tap fades them;
+            // faded, a tap shows them again.
+            {
+                await page.touchscreen.tap(box.x, box.y);
+                await viewRest(page);
+                const state = () => page.evaluate(() => document.querySelector('.pswp')?.classList.contains('pswp--ui-visible'));
+                const was = await state();
+                const spot = await page.evaluate(() => { const r = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 3 }; });
+                await page.touchscreen.tap(spot.x, spot.y);
+                const hid = await page.waitForFunction(() => !document.querySelector('.pswp').classList.contains('pswp--ui-visible'), null, { timeout: 3000 }).then(() => true, () => false);
+                await page.waitForTimeout(400);
+                await page.touchscreen.tap(spot.x, spot.y);
+                const back = await page.waitForFunction(() => document.querySelector('.pswp').classList.contains('pswp--ui-visible'), null, { timeout: 3000 }).then(() => true, () => false);
+                await page.keyboard.press('Escape');
+                await viewGone(page);
+                check('3. on a touch screen a tap on the picture in the full view fades the controls when they show and shows them when they have faded', was === true && hid && back, JSON.stringify({ was, hid, back }));
+            }
         }
         // A swipe on the page's photo (2 Dec 2026): sideways it steps to the next photo when the finger lifts, and back; the page
         // does not scroll for it; up or down it scrolls the page as ever and steps nothing; a tap still opens the full view.

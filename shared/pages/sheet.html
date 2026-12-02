@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/client/sheet.css">
 {% if sheet.picture %}
 <link rel="stylesheet" href="/client/figures.css">
-<script type="module" src="/client/gallery.js"></script>
+<script type="module" src="/client/gallery.js" data-idle="{{ idle }}"></script>
 {% endif %}
 {% endblock %}
 {% block content %}

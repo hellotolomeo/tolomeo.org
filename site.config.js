@@ -12,6 +12,10 @@ export default {
     // before the other column glides to bring that project's thumbnail or row into view (1 Dec 2026, the
     // owner: "150ms sounds short. i suppose we can play with it"). The server prints it on <project-index>.
     INDEX_REST: 150,
+    // The full view of a picture: how long (ms) without interaction before its controls (the bar with the
+    // dots and the caption, the close button, the arrows) fade (2 Dec 2026, the owner: "maybe dots, caption
+    // and x fade until you're interacting?"). The server prints it on the script tag of client/gallery.js.
+    GALLERY_IDLE: 3000,
     // Absolute address, for rel=canonical.
     SITE_URL: 'https://tolomeo.org',
 };

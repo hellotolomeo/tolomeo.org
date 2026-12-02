@@ -23,7 +23,7 @@ export function routes(data, config) {
         ...data.sheets.map(sheet => ({
             path: sheet.href,
             page: 'shared/pages/sheet.html',
-            context: { pageTitle: sheet.title, sheet, description: data.site.description, canonical: `${config.SITE_URL}${sheet.href}` },
+            context: { pageTitle: sheet.title, sheet, description: data.site.description, canonical: `${config.SITE_URL}${sheet.href}`, idle: config.GALLERY_IDLE },
         })),
         { path: '/404.html', page: 'shared/pages/404.html', context: { pageTitle: 'Nothing here' } },
     ];
@@ -32,7 +32,7 @@ export function routes(data, config) {
             list.push({
                 path: project.href,
                 page: 'shared/pages/project.html',
-                context: { pageTitle: project.title, project, canonical: `${config.SITE_URL}${project.href}` },
+                context: { pageTitle: project.title, project, canonical: `${config.SITE_URL}${project.href}`, idle: config.GALLERY_IDLE },
             });
         }
     }
