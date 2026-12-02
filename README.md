@@ -93,7 +93,7 @@ tag; in the browser the class renders the same template from its state and morph
 first render changes nothing. On the home page, `<project-index>` carries the published projects as
 JSON; a tag click is one `setState()` that removes only the rows and cells that stop matching. On a
 project page there is one `<project-slides>` per set of photos (`images[].set`), one under the
-other, each carrying its photos; every one is in the HTML, and the chevrons or the arrow keys change which one shows in the set on screen. The header stays at the top of the
+other, each carrying its photos; every one is in the HTML, and the chevrons, the dots, a swipe or the arrow keys change which one shows in the set on screen. The header stays at the top of the
 window. From 900px wide the sets are the left half of the page and the project's information (plain
 HTML: description, type, role, client, years, more details) stays in place on the right; below
 900px the information comes directly after the sets, and nothing snaps. The words "previous" and "next" link to the project before and the project after

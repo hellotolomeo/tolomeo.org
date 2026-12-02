@@ -200,8 +200,10 @@ Photos live in **Media**, in one folder per project: `images/projects/<slug>`.
    is decided by the set numbers, not by the order of the list.
 7. Press **Save**.
 
-**How a visitor looks at the photos.** One photo shows at a time. The arrows under the
-photo (at either end of the caption) or the left and right arrow keys go to the next one. A
+**How a visitor looks at the photos.** One photo shows at a time. The arrows (on a wide
+screen on the photo's left and right edges, on a phone at either end of the caption), the
+dots under the photo (one per photo), a swipe on a phone or the left and right arrow keys go
+to another one. A
 click on a photo (on a phone: a tap) opens it as large as the window allows, with its caption
 under it; there the arrows, the arrow keys or a swipe go through the photos of its set, and the
 cross at the top right, a click beside the photo or the Esc key closes it again.
