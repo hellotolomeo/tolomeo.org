@@ -304,7 +304,9 @@ const aspect = (pic) => (pic?.width && pic?.height ? Math.round((pic.width / pic
 
 // A photo is as large as fits its room (components/project-slides.css), and `sizes` says that width
 // before any stylesheet is read. Below 900px: the page less 24px on either side, and the window's
-// height less the 95px header and the 76px kept for the caption. From 900px the photos are the
+// height less the 95px header and the 111.86px kept under the photo: a row with a caption of two
+// lines and the first two lines of the project's information after it (CLAUDE.md, "A set's
+// measures"), so that even a low window shows that there is text. From 900px the photos are the
 // left half of the page: the page less its 34px paddings and the 17px between the halves, halved
 // (50vw - 42.5px), and the height less the 71px header and the caption's 70px. There a photo that
 // may have a chevron at its lower left corner (it has others in its set) on a page that has the
@@ -313,7 +315,7 @@ const aspect = (pic) => (pic?.width && pic?.height ? Math.round((pic.width / pic
 // whichever leaves it larger.
 function slideSizes(g, cornered) {
     const a = aspect(g) ?? 1.5;
-    const narrow = `min(calc(100vw - 48px), calc((100vh - 171px) * ${a}))`;
+    const narrow = `min(calc(100vw - 48px), calc((100vh - 206.86px) * ${a}))`;
     const tall = `calc((100vh - 141px) * ${a})`;
     const wide = cornered
         ? `min(calc(50vw - 42.5px), max(min(${tall}, calc(50vw - 102.5px)), calc((100vh - 189px) * ${a})))`

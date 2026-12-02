@@ -35,13 +35,14 @@ After a build: Playwright checks for the acceptance points and the design's meas
 JavaScript, tag filtering, every address a built page points at, project URLs and their photo sets
 (one slideshow each, the header that stays; from 900px the photos in the left half and the project's
 information in place on the right, nothing snapping, the words "previous" and "next" in the window's
-corners; below 900px one column that snaps from set to set and then to the information), the double
+corners; below 900px one column, the information directly under the last set, nothing snapping,
+and nothing moving when the slideshow's script arrives), the double
 click that opens a picture, the About and Collaborations pages, 390px width, the CMS fields, the home
 page (its intro, the index that fills the window from 720px, the columns' own scroll bars and
 keys, a thumbnail and its row highlighted together, a row that opens its project from its date and
 its title's column, the list's three one-line columns, where text too long for a column is cut with
 a fade and slides while its row is pointed at, the one-column layout below 720px), zero DOM
-mutations on first render, no console errors). About 5 minutes.
+mutations on first render, no console errors). About 6 minutes.
 Two behaviours of a page with several photo sets (a later set's chevron; a click on one set's photo
 and at once on another's) are checked on a made-up project page, because the content need not have
 such a project: the script makes it with the site's own data layer and templates and serves it from
@@ -96,8 +97,7 @@ other, each carrying its photos; every one is in the HTML, and the chevrons, a c
 or the arrow keys change which one shows in the set on screen. The header stays at the top of the
 window. From 900px wide the sets are the left half of the page and the project's information (plain
 HTML: description, type, role, client, years, more details) stays in place on the right; below
-900px the information comes after the sets, and with a mouse or trackpad the page snaps from set to
-set, then to it. The words "previous" and "next" link to the project before and the project after
+900px the information comes directly after the sets, and nothing snaps. The words "previous" and "next" link to the project before and the project after
 in the Index's order. The About and Collaborations pages are one template: a text with one picture.
 `client/zoom.js` opens a photo or picture to the full window on a double click; it is the one
 script outside the components, and it touches nothing until then.

@@ -122,7 +122,7 @@ word *back* at the top left returns to the home page.
   are the photos, one at a time, each with its caption under it. On the right is the text,
   which stays in place: the description, and beside it `type:` (the tags), `role:`, `for:`
   (the client), one line lower the years, and under them your More details.
-- **On a phone** it is one column: first the photo with its caption, filling the screen, then
+- **On a phone** it is one column: first the photo with its caption, then directly under it
   type, role, for, the years and More details, then the description. Tapping the title jumps
   down to the text.
 

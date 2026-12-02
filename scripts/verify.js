@@ -44,16 +44,19 @@
  *      in place on the right while the sets pass; nothing snaps; "previous" and
  *      "next" are fixed in the window's lower corners and lie over no caption,
  *      no text and no chevron. Below 900px the page opens on the photo and its
- *      caption, the chevrons at the page's edges; with a mouse or trackpad the
- *      page snaps from set to set and then to the information, which is one
- *      column. Every photo of every project is measured in both layouts: as
+ *      caption, the chevrons at the page's edges; each set is as tall as its
+ *      photo and the row under it, the information (one column) follows the
+ *      last set directly, and nothing snaps. Until the slideshow's script has
+ *      run each set shows its first photo only, so nothing moves when it
+ *      arrives; with the script blocked every photo shows after a wait.
+ *      Every photo of every project is measured in both layouts: as
  *      large as fits, nothing of it over anything else, its `sizes` right to
  *      the pixel. What is empty leaves no line (the page template is also
  *      rendered here with each field emptied in turn); the two words lead to
  *      the project before and the one after in the Index's order, none at
- *      either end. Where the information rests below 900px: after a turn of
- *      the wheel, after the title link and on a page opened at #project-info
- *      alike; clear of a header whose title wraps. An information taller than
+ *      either end. Where the information rests below 900px: after the title
+ *      link and on a page opened at #project-info alike; clear of a header
+ *      whose title wraps; in a low window its first two lines still show. An information taller than
  *      the window can be read to its end; a project with no photos does not
  *      scroll for it. The 404 page keeps its layout.
  *      About and Collaborations, the pages of text with one picture (/info/ and
@@ -305,7 +308,9 @@ const pageOf = (vw) => (vw >= WIDE ? {
 } : {
     wide: false,
     head: 95, // 50px + a 20px line + 22px is 92px; `min-height` makes it 95px
-    cap: 76,
+    // --cap: the row under a photo with a caption of two lines (14px, 2 × 17.5px, 8px), the information's
+    // 8px of top padding and two lines of its facts (2 × 23.43px), so that a low window shows that there is text
+    cap: 111.86,
     chevron: 26,
     side: 24,
     between: 0,
@@ -1028,8 +1033,9 @@ const lie = (page) => page.evaluate(() => {
 });
 // The information at rest (client/project.css). From 900px it does not move: it stays under the header
 // (its top at the header's 71px, its first lines 4px lower) while the sets scroll by on the left.
-// Below 900px it comes to rest after the sets, 9px under a header of one line (95px), so that its first
-// line is clear of a header whose title has wrapped onto a second line. Returns what is off, or ''.
+// Below 900px the title link (and a page opened at #project-info) brings it 9px under a header of one line
+// (95px), so that its first line is clear of a header whose title has wrapped onto a second line. Returns
+// what is off, or ''.
 const restAt = (at) => (at.vw >= WIDE ? 71 : 104);
 const infoOff = (at) => {
     const off = [];
@@ -1052,7 +1058,8 @@ const infoOff = (at) => {
 // tall as the row (its drawing still beside the caption's middle), and beside a photo that reaches into
 // that corner (within 59px of the half's left edge) it is 52.5px at most: its drawing is then no lower
 // than beside a caption of three lines, however long the caption.
-// A set is as tall as its photo and that row, and at least the window less the header below 900px. From
+// A set is as tall as its photo and that row (below 900px since 1 Dec 2026: it was at least the window less
+// the header, so that the information never showed while a set was at rest). From
 // 900px a set that is alone on its page ends where the row ends, so that nothing under the row makes the
 // page longer than what is on it (the design's 20px under the row made a page scroll by 2px with all of it
 // in the window); one of several sets ends 20px under its row, which is what parts it from the next (the
@@ -1106,7 +1113,7 @@ const offDesign = (set, at) => {
         if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05) || (arrow === set.prev ? !near(g.left, arrow.left, 0.05) : !near(g.right, arrow.right, 0.05)) || !near(g.top + g.height / 2, arrow.top + arrow.height / 2, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height} at ${g.left - arrow.left}, ${g.top - arrow.top} in its column`);
         if (arrow.colour !== 'rgb(153, 86, 122)') off.push(`${name} chevron ${arrow.colour}`);
     }
-    const height = d.wide ? frame.height + tall + (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : Math.max(at.vh - d.head, frame.height + tall);
+    const height = d.wide ? frame.height + tall + (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : frame.height + tall;
     if (!near(set.height, height)) off.push(`set ${set.height} tall, not ${height}`);
     return off.join('; ');
 };
@@ -3028,7 +3035,7 @@ try {
                 await page.evaluate(to => window.scrollTo({ top: to === 'end' ? document.documentElement.scrollHeight : to, behavior: 'instant' }), y);
                 return lie(page);
             };
-            // One turn of the wheel, more than half a set: where the page snaps, it goes on to the next stop.
+            // One turn of the wheel, more than half a set.
             const wheel = async (down = true) => {
                 await page.mouse.wheel(0, (down ? 1 : -1) * Math.round((await page.evaluate(() => innerHeight) - pageOf(page.viewportSize().width).head) * 0.6));
                 await rest(page);
@@ -3082,7 +3089,7 @@ try {
                     if (!counts.length) continue;
                     await page.goto(`${base}/projects/${p.data.slug}/`);
                     await slidesReady(page);
-                    // Below 900px the page snaps: once it has come to rest it must still be at its top, the first photo under the header and not behind it, whatever the title's length.
+                    // Below 900px: once it has come to rest the page must still be at its top, the first photo under the header and not behind it, whatever the title's length.
                     if (!d.wide) {
                         await page.evaluate(() => document.fonts.ready.then(() => true));
                         await rest(page);
@@ -3517,21 +3524,90 @@ try {
                     // In one column it is as tall as its text and no taller: under a header of two lines a
                     // screen's worth of minimum height would be more than the window has left.
                     const least = await page.evaluate(() => getComputedStyle(document.querySelector('#project-info')).minHeight);
-                    if (least !== '0px') wrong.push(`${width} × ${height}: the information is at least ${least} tall, whatever its text`);
+                    if (!['0px', 'auto'].includes(least)) wrong.push(`${width} × ${height}: the information is at least ${least} tall, whatever its text`);
                     if (at.wide > width) wrong.push(`${width} × ${height}: the page is ${at.wide}px wide`);
                 }
                 check(`3. a project with no photos: at 1366 × 710 the information is where it always is, the right half of the page under the header, and the left half is empty; at 390 × 844 it follows the header; either way it is as tall as its text and the page no taller than the window or than that (${bare ? bare.data.slug : `${longest.data.slug}, its sets taken out`})`, wrong.length === 0, wrong.join('; '));
             }
 
-            // --- Below 900px: the page opens on the photo and its caption, which fill the first screen; the
-            // information comes after the sets, in one column; with a mouse or trackpad the page snaps from
-            // set to set and then to the information.
+            // --- Below 900px: the page opens on the photo and its caption under the header; each set is as tall
+            // as its photo and the row under it, and the information, in one column, follows the last set
+            // directly (the owner, 1 Dec 2026: "Project page on mobile description needs to be married up (like,
+            // no more snap down, too confusing / not clear there's more text below)"; "text should be displayed
+            // below the photo." "no reserved blank."). Nothing snaps.
             await page.setViewportSize({ width: 390, height: 844 });
+            // The information's first line, as the page has it: the first line of text in it (the facts' first, or
+            // the description's where there are no facts), its top and bottom by its line box.
+            const firstLine = () => page.evaluate(() => {
+                const el = document.querySelector('#project-info :is(.facts > p, .description p, .links li, .neighbours a)');
+                const b = el.getBoundingClientRect();
+                return { top: b.top, bottom: b.top + parseFloat(getComputedStyle(el).lineHeight) };
+            });
             if (oneSet) {
                 const at = await open(oneSet);
                 const off = [offDesign(at.sets[0], at), await headOff(at)].filter(Boolean).join('; ');
-                check(`3. at 390 × 844 a project page opens on its photo and caption, which fill the window under the 95px header: the photo in the middle of the page, 24px from its edges at most, the caption under it between the two chevrons, which are at the page's edges; the information starts below the window (${oneSet.data.slug})`,
-                    at.sets.length === 1 && off === '' && near(at.sets[0].top, 95) && at.sets[0].height >= at.vh - 95 - 0.5 && at.info.top >= at.vh - 0.5 && at.y === 0, off || `${at.sets.length} set from ${at.sets[0].top}, ${at.sets[0].height} tall; the information from ${at.info.top}; the page at ${at.y}`);
+                const line = await firstLine();
+                check(`3. at 390 × 844 a project page opens on its photo and caption under the 95px header: the photo in the middle of the page, 24px from its edges at most, the caption under it between the two chevrons, which are at the page's edges; the set ends with that row, and the information follows it directly, its first line in the window (${oneSet.data.slug})`,
+                    at.sets.length === 1 && off === '' && near(at.sets[0].top, 95) && near(at.info.top, at.sets[0].bottom) && line.bottom <= at.vh + 0.5 && at.y === 0, off || `${at.sets.length} set from ${at.sets[0].top} to ${at.sets[0].bottom}; the information from ${at.info.top}, its first line to ${line.bottom}; the page at ${at.y}`);
+            }
+            // On every project page with photos, at 390 × 844 and 800 × 600: the information's first line is 8px
+            // (the section's top padding) under the end of the last set, and the set ends with the row under its
+            // photo (the caption and the 8px under it, or the chevrons), so nothing is kept blank between them;
+            // at 390 × 844 the first line is in the first window on every page with one set.
+            {
+                const wrong = [];
+                let pages = 0;
+                let first = 0;
+                for (const [width, height] of [[390, 844], [800, 600]]) {
+                    await page.setViewportSize({ width, height });
+                    for (const p of published.filter(q => photos(q).length)) {
+                        const at = await open(p);
+                        const line = await firstLine();
+                        const set = at.sets.at(-1);
+                        const row = Math.max(set.frame.bottom, set.caption ? set.caption.bottom + 8 : 0, set.prev?.bottom ?? 0, set.next?.bottom ?? 0);
+                        const where = `${p.data.slug} at ${width} × ${height}`;
+                        pages++;
+                        if (!near(set.bottom, row) || !near(at.info.top, set.bottom) || !near(line.top - set.bottom, 8)) wrong.push(`${where}: the row ends at ${row}, the set at ${set.bottom}, the information at ${at.info.top}, its first line at ${line.top}`);
+                        if (width === 390 && at.sets.length === 1) {
+                            first++;
+                            if (at.y !== 0 || line.bottom > at.vh + 0.5) wrong.push(`${where}: the first line ends at ${line.bottom} in a window ${at.vh} tall (the page at ${at.y})`);
+                        }
+                    }
+                }
+                check(`3. below 900px the information's first line is 8px under the row that ends the last set, on every project page with photos (${pages / 2} pages at 390 × 844 and 800 × 600), and at 390 × 844 it is in the first window on every page with one set (${first})`, wrong.length === 0 && first > 0, wrong.slice(0, 4).join(' | '));
+                await page.setViewportSize({ width: 390, height: 844 });
+            }
+            // A low window still shows that there is text: below 900px a photo limited by the window's height is less tall by
+            // the row under it with a caption of two lines, the information's 8px and two lines of its facts (--cap, 111.86px), so
+            // with the page at its top the information's first two lines stand in the window on every page with one set whose
+            // first caption takes two lines or fewer. At 667 × 375 and 844 × 390, a phone held sideways (with the 76px kept
+            // before 1 Dec 2026 the second line was below the window on every such page).
+            {
+                const wrong = [];
+                let tried = 0;
+                for (const [width, height] of [[667, 375], [844, 390]]) {
+                    await page.setViewportSize({ width, height });
+                    for (const p of published.filter(q => setsOf(q).length === 1)) {
+                        const at = await open(p);
+                        const set = at.sets[0];
+                        if (set.caption && set.caption.height > 2 * 17.5 + 0.5) continue;
+                        const second = await page.evaluate(() => {
+                            const tops = [];
+                            const walker = document.createTreeWalker(document.querySelector('#project-info'), NodeFilter.SHOW_TEXT);
+                            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                                if (!n.data.trim()) continue;
+                                const range = document.createRange();
+                                range.selectNodeContents(n);
+                                for (const r of range.getClientRects()) if (r.height > 0 && !tops.some(t => Math.abs(t.top - r.top) < 4)) tops.push({ top: r.top, bottom: r.top + parseFloat(getComputedStyle(n.parentElement).lineHeight) - (parseFloat(getComputedStyle(n.parentElement).lineHeight) - r.height) / 2 });
+                            }
+                            return tops.sort((a, b) => a.top - b.top)[1] ?? null;
+                        });
+                        tried++;
+                        if (!second || at.y !== 0 || second.bottom > at.vh + 0.5) wrong.push(`${p.data.slug} at ${width} × ${height}: the information's second line ends at ${second?.bottom} in a window ${at.vh} tall`);
+                    }
+                }
+                check(`3. below 900px a low window shows that there is text: with the page at its top the information's first two lines are in the window under the photo and a caption of up to two lines (667 × 375 and 844 × 390, ${tried} pages with one set)`, wrong.length === 0 && tried > 0, wrong.slice(0, 4).join(' | '));
+                await page.setViewportSize({ width: 390, height: 844 });
             }
             for (const [width, height] of [[390, 844], [320, 640], [899, 700]]) {
                 const { wrong, tally } = await sweep(width, height);
@@ -3562,32 +3638,53 @@ try {
                     reach.length === 2 && reach.every(c => near(c.column[0], 26) && near(c.column[1], 44) && c.zone === 'absolute 44px from 0px, 0px to 0px' && c.beside && !c.beyond && !c.inside), JSON.stringify(reach));
             }
 
-            // Set by set, then the information: where the page rests, and what the header does meanwhile.
+            // Set by set, then the information: what the page does under the wheel, and what the header does meanwhile.
             const walked = multi ?? oneSet;
             if (walked) {
                 const start = await open(walked);
-                const stops = [];
                 const header = [];
                 const frames = [];
-                const early = [];
-                const note = (at, i) => {
+                const note = (at) => {
                     if (at.head.top !== 0 || !at.headOnTop) header.push(`at ${at.y}: header top ${at.head.top}, back and title ${at.headOnTop ? 'on top' : 'covered'}`);
-                    if (i < at.sets.length) {
-                        if (Math.abs(at.sets[i].top - at.head.bottom) > 1) stops.push(`set ${i + 1} rests at ${at.sets[i].top}, header to ${at.head.bottom}`);
-                        const off = offDesign(at.sets[i], at);
-                        if (off) frames.push(`set ${i + 1}: ${off}`);
-                        if (at.info.top < at.vh - 0.5) early.push(`set ${i + 1} at rest: the information starts at ${at.info.top} in a window ${at.vh} tall`);
-                    } else if (infoOff(at)) stops.push(infoOff(at));
                 };
-                note(start, 0);
-                for (let i = 1; i <= start.sets.length; i++) note(await wheel(), i);
+                note(start);
+                for (let i = 0, last = -1, at = start; i < 20 && at.y !== last; i++) { last = at.y; at = await wheel(); note(at); }
                 const end = await lie(page);
-                const back = await wheel(false);
-                if (Math.abs(back.sets.at(-1).top - back.head.bottom) > 1) stops.push(`back up: the last set rests at ${back.sets.at(-1).top}`);
-                check(`3. below 900px, after a turn of the wheel the page rests with the next set directly under the header, and after the last set with the information, its top 9px under the header at 104px (390 × 844; ${walked.data.slug}, ${start.sets.length} set${start.sets.length > 1 ? 's' : ''})`, start.mouse && start.snap.includes('mandatory') && stops.length === 0, start.mouse ? stops.join('; ') || start.snap : 'this browser has no fine pointer: the page does not snap');
-                check('3. nothing of the information is in the window while a set of photos is at rest', early.length === 0, early.join('; '));
+                // Each set brought directly under the header: its photo there, as large as fits, in the middle of the page, the
+                // caption and the chevrons in the row under it, and the set no taller than that (offDesign: photo and row).
+                for (let i = 0; i < start.sets.length; i++) {
+                    const at = await page.evaluate(([k, head]) => window.scrollTo({ top: document.querySelectorAll('project-slides')[k].getBoundingClientRect().top + scrollY - head, behavior: 'instant' }), [i, 95]).then(() => lie(page));
+                    const off = offDesign(at.sets[i], at);
+                    if (off || !(near(at.sets[i].top, 95) || at.y >= at.max - 1)) frames.push(`set ${i + 1} at ${at.sets[i].top}: ${off}`);
+                }
                 check('3. the header stays at the top of the window while the page scrolls, back and the title on top', header.length === 0 && end.y > 0, header.join('; '));
-                check('3. each set at rest fills the window under the header: the photo directly under it, as large as fits, in the middle of the page, the caption and the chevrons in the row under it', frames.length === 0, frames.join('; '));
+                check(`3. below 900px each set is its photo and the row under it and no taller: brought under the header, the photo is directly under it, as large as fits, in the middle of the page, the caption and the chevrons in the row under it (390 × 844; ${walked.data.slug}, ${start.sets.length} set${start.sets.length > 1 ? 's' : ''})`, frames.length === 0, frames.join('; '));
+                // Nothing snaps (below 900px it did, with a mouse or trackpad, until 1 Dec 2026: the owner, "no more snap down"):
+                // with a mouse, a turn of the wheel of a few pixels leaves the page where it stops, at the top of the page, inside
+                // a set, at the information and back up, in a window 800 × 600 and 600 × 800, on a page with several photos and on
+                // one with one photo.
+                const moved = [];
+                let mouse = true;
+                for (const [width, height] of [[800, 600], [600, 800]]) {
+                    await page.setViewportSize({ width, height });
+                    for (const p of [walked, single].filter(Boolean)) {
+                        const at = await open(p);
+                        mouse = mouse && at.mouse;
+                        if (at.snap !== 'none') moved.push(`${p.data.slug} at ${width} × ${height}: scroll-snap-type ${at.snap}`);
+                        const stops = [0, Math.round(at.sets[0].top + at.sets[0].height / 2 - 95), Math.round(at.info.top + at.y - 200)].filter(y => y >= 0 && y + 60 <= at.max);
+                        for (const y of stops) {
+                            for (const by of [37, -23]) {
+                                await page.evaluate(to => window.scrollTo({ top: to, behavior: 'instant' }), y + (by < 0 ? 40 : 0));
+                                const from = await page.evaluate(() => scrollY);
+                                await page.mouse.wheel(0, by);
+                                const rested = await rest(page);
+                                if (Math.abs(rested - (from + by)) > 1) moved.push(`${p.data.slug} at ${width} × ${height}: from ${from}, a turn of ${by}px rests at ${rested}`);
+                            }
+                        }
+                    }
+                }
+                await page.setViewportSize({ width: 390, height: 844 });
+                check(`3. below 900px nothing snaps: with a mouse a turn of the wheel of a few pixels, down or up, leaves the page where it stops, at its top, inside a set and at the information (800 × 600 and 600 × 800; ${[walked, single].filter(Boolean).map(p => p.data.slug).join(', ')})`, mouse && moved.length === 0, mouse ? moved.slice(0, 4).join('; ') : 'this browser has no fine pointer');
                 // The header's own links are always in the window: reaching them with the keyboard must not move the
                 // page (they lie in the band that html's scroll-padding calls out of view), and the browser's Back
                 // after the title link returns to the set the visitor was on.
@@ -3641,7 +3738,34 @@ try {
                 await page.keyboard.press('ArrowLeft');
                 await page.waitForTimeout(100);
                 const after = (await indexes()).join();
-                check('3. back at the top the keys move the first set; with the information in the window they move nothing and lead nowhere', first === only(0, Math.min(1, want[0].length - 1)) && infoOff(there) === '' && after === first && page.url() === address, `${first} then ${after}; ${infoOff(there)}; ${page.url()}`);
+                // After the title link the information is at rest under the header, or, where the page is too short to scroll
+                // that far (sets only as tall as their photos, since 1 Dec 2026), the page is at its end with the information's
+                // top under the header and its first lines in the window.
+                const shown = infoOff(there) === '' || (there.y >= there.max - 1 && there.info.top >= there.head.bottom - 0.5 && there.info.top + 8 + 2 * 23.43 <= there.vh);
+                check('3. back at the top the keys move the first set; after the title link, with the information in the window, they move nothing and lead nowhere', first === only(0, Math.min(1, want[0].length - 1)) && shown && after === first && page.url() === address, `${first} then ${after}; the information's top at ${there.info.top}, the page at ${there.y} of ${there.max}; ${page.url()}`);
+            }
+            // The keys where a set is only as tall as its photo and row (below 900px since 1 Dec 2026): the set with the most of
+            // itself in the window under the header has them, as from 900px. At 390 × 844: a page with one set of several
+            // photos at its top, where the set and the information are both in the window, moves its set; on the made-up page
+            // (sets of 3, 3, 3 and 1 photos), with its second set under the header and the next one under it in the window, the
+            // second set moves and no other; with its third set under the header, the third.
+            {
+                const got = [];
+                const sets = () => page.evaluate(() => [...document.querySelectorAll('project-slides')].map(el => el.state?.index ?? 0).join());
+                if (oneSet && firstSet(oneSet).length > 1) {
+                    const at = await open(oneSet);
+                    await page.keyboard.press('ArrowRight');
+                    got.push({ what: `${oneSet.data.slug} at its top`, ok: (await sets()) === '1' && at.info.top < at.vh, saw: `${await sets()}, the information from ${at.info.top}` });
+                }
+                for (const k of [1, 2]) {
+                    await open(madePage);
+                    const at = await page.evaluate(([n, head]) => window.scrollTo({ top: document.querySelectorAll('project-slides')[n].getBoundingClientRect().top + scrollY - head, behavior: 'instant' }), [k, 95]).then(() => lie(page));
+                    await page.keyboard.press('ArrowRight');
+                    const want = MADE_SETS.map((_, i) => (i === k ? 1 : 0)).join();
+                    const both = at.sets[k + 1] && at.sets[k + 1].top < at.vh;
+                    got.push({ what: `the made-up page, set ${k + 1} under the header${both ? ' and the next in the window' : ''}`, ok: (await sets()) === want && near(at.sets[k].top, 95), saw: `${await sets()} (set ${k + 1} at ${at.sets[k].top})` });
+                }
+                check(`3. below 900px the left / right keys move the set with the most of itself in the window and no other: ${got.map(g => g.what).join('; ')} (390 × 844)`, got.length > 0 && got.every(g => g.ok), got.filter(g => !g.ok).map(g => `${g.what}: ${g.saw}`).join('; '));
             }
 
             // The information in one column.
@@ -3710,12 +3834,18 @@ try {
                     free = Math.abs(inside.y - (at.y - 60)) <= 1;
                 }
                 check(`3. the bottom of the longest information section can be reached by wheel at 720 × 500, and it scrolls freely inside (${longest.data.slug}: ${Math.round(at.info.height)}px${taller ? '' : ', not taller than the window'})`, reached && free, `rests at ${at.y} of ${at.max}, the section ends at ${at.info.bottom}`);
-                // Page Up from the bottom of a section taller than the window stops at the section's top, as the
-                // wheel does, instead of passing it and landing on the photos.
+                // Page Up from the bottom of a section taller than the window goes back by the browser's own page, press after
+                // press, to the top of the page: nothing snaps, so no stop at the section's top holds it there (until 1 Dec 2026
+                // the section was a snap stop and Page Up stopped at its top). The browser's page is most of the window under the
+                // header (Chromium: 87.5% of it, 354px here, and once 414px, measured): every press but the last moves the page by
+                // at least 80% of that room, and none rests where the section's top is at 104px.
                 if (taller) {
-                    let up = at;
-                    for (let i = 0; i < 8 && (i === 0 || up.info.top < restAt(up) - 1); i++) { await page.keyboard.press('PageUp'); await rest(page); up = await lie(page); }
-                    check('3. Page Up through a long information section stops with its top at rest, not on the photos (720 × 500)', infoOff(up) === '', `the information's top at ${up.info.top}`);
+                    const ys = [at.y];
+                    for (let i = 0; i < 40 && ys.at(-1) > 0; i++) { await page.keyboard.press('PageUp'); ys.push(await rest(page)); }
+                    const steps = ys.slice(1).map((y, i) => ys[i] - y);
+                    const sectionAt = at.y + at.info.top - restAt(at);
+                    check(`3. Page Up from the end of a long information section goes back a page at a time to the top of the page, with no stop at the section's top (720 × 500; ${ys.map(Math.round).join(', ')})`,
+                        ys.at(-1) === 0 && steps.slice(0, -1).every(d => d >= 0.8 * (at.vh - 95)) && steps.at(-1) > 0 && !ys.slice(1, -1).some(y => Math.abs(y - sectionAt) <= 1), `the section's top at 104px with the page at ${Math.round(sectionAt)}`);
                 }
 
                 // A page opened at #project-info (a link from elsewhere, an address): the browser sets off
@@ -3754,8 +3884,8 @@ try {
                     await rest(page);
                     const at = await lie(page);
                     const first = await page.evaluate(() => document.querySelector('#project-info .facts p').getBoundingClientRect().top);
-                    check(`3. at 320px the title link leaves the information's first line clear of the header, also where the title takes two lines; and when such a page opens it stays at its top, its photo under the taller header, not behind it, though the page snaps (${wordy.data.slug}: the header is ${at.head.bottom}px tall, the first line starts at ${first}px)`,
-                        infoOff(at) === '' && at.head.bottom > 95 + 1 && first >= at.head.bottom - 0.5 && opened.snap.includes('mandatory') && opened.y === 0 && opened.sets[0].frame.top >= opened.head.bottom - 0.5, `${infoOff(at)}; header to ${at.head.bottom}, first line at ${first}; on opening the page rests at ${opened.y} (${opened.snap}), the photo from ${opened.sets[0].frame.top}, the header to ${opened.head.bottom}`);
+                    check(`3. at 320px the title link leaves the information's first line clear of the header, also where the title takes two lines; and when such a page opens it stays at its top, its photo under the taller header, not behind it, and nothing snaps (${wordy.data.slug}: the header is ${at.head.bottom}px tall, the first line starts at ${first}px)`,
+                        infoOff(at) === '' && at.head.bottom > 95 + 1 && first >= at.head.bottom - 0.5 && opened.snap === 'none' && opened.y === 0 && opened.sets[0].frame.top >= opened.head.bottom - 0.5, `${infoOff(at)}; header to ${at.head.bottom}, first line at ${first}; on opening the page rests at ${opened.y} (${opened.snap}), the photo from ${opened.sets[0].frame.top}, the header to ${opened.head.bottom}`);
                 }
             }
 
@@ -4002,14 +4132,14 @@ try {
                 }
                 check(`"back" can be aimed at: the link answers 12px beyond the word on either side and over 44px of height, on no other link or button and inside the header, on a project page, a page of text and the 404 page at 390 and 1366px (${asked} places)`, small.length === 0 && asked === 2 * kinds.length, small.slice(0, 4).join(' | '));
             }
-            // 3. A project page with one photo snaps without a script, from the first moment (below 900px, with a mouse).
-            // Its set must be a block there even before its own stylesheet (components/project-slides.css) has
-            // arrived: laid out without it, a custom element is an inline box, which is no place to snap to; the
-            // information is then the only one, and when the stylesheet comes in Chromium scrolls the page to the
-            // information by itself (about one load in fifty did, measured; here the page is laid out each time
-            // another stylesheet arrives and the set's own is held back until that has happened with
-            // client/project.css there, and 300ms more, and every load did). client/project.css, which turns
-            // snapping on, therefore makes the set a block itself.
+            // 3. A project page with one photo whose set's stylesheet (components/project-slides.css) arrives late stays at
+            // its top (below 900px, with a mouse). Until 1 Dec 2026 such a page snapped from the first moment, and laid out
+            // without that stylesheet its set was an inline box, no place to snap to: the information was then the only one,
+            // and when the stylesheet came in Chromium scrolled the page to the information by itself (about one load in
+            // fifty did, measured), which client/project.css prevented by making the set a block itself. Nothing snaps now,
+            // so nothing can carry the page away, and that rule is gone: the page is laid out each time another stylesheet
+            // arrives, the set's own is held back until that has happened with client/project.css there, and 300ms more,
+            // and the page must not snap then and rest at its top.
             // The stylesheet waits for the page's word, not for a fixed time: held back for 300ms from its request,
             // as it first was, it came in before client/project.css whenever that one took longer (0 of 10 loads
             // were then laid out without it, with client/project.css 400ms slow), and the check had tried nothing.
@@ -4044,37 +4174,38 @@ try {
                 });
                 const wrong = [];
                 let early = 0;
-                let snaps = true;
+                let mouse = true;
                 for (const p of lone) {
                     laidOut = false;
                     await late.goto(`${base}/projects/${p.data.slug}/`);
                     await late.evaluate(() => document.fonts.ready.then(() => true));
                     const y = await rest(late);
-                    const seen = (await late.evaluate(() => window.__early)).filter(e => e.snap !== 'none' && /project-slides\.css/.test(e.waiting));
-                    snaps = await late.evaluate(() => getComputedStyle(document.documentElement).scrollSnapType !== 'none');
+                    const seen = (await late.evaluate(() => window.__early)).filter(e => /project-slides\.css/.test(e.waiting) && !/(^|,)project\.css/.test(e.waiting));
+                    const snap = await late.evaluate(() => getComputedStyle(document.documentElement).scrollSnapType);
+                    mouse = mouse && await late.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches);
                     if (seen.length) early++;
-                    if (y !== 0 || seen.some(e => e.set !== 'block')) wrong.push(`${p.data.slug}: rests at ${y}; laid out without its stylesheet the set is ${seen[0]?.set ?? 'not seen'}`);
+                    if (y !== 0 || snap !== 'none' || seen.some(e => e.snap !== 'none')) wrong.push(`${p.data.slug}: rests at ${y}; scroll-snap-type ${snap}, laid out without the set's stylesheet ${seen.map(e => e.snap).join(', ') || 'never'}`);
                 }
                 await context.close();
                 if (!lone.length) check('3. a one-photo page whose set\'s stylesheet arrives late: ok (no project in content has exactly one photo; the check was skipped)', true);
-                else if (!snaps) check('3. a one-photo page whose set\'s stylesheet arrives late: ok (this browser has no mouse, so the page does not snap; the check was skipped)', true);
-                else check(`3. a project page with one photo stays at its top when its set's stylesheet arrives late and the page is laid out before it is there: the set is a block already, a place to snap to, so the page does not scroll to the information by itself (390 × 844; ${lone.map(p => p.data.slug).join(', ')}; laid out while it snapped and the stylesheet was still on its way in ${early} of ${lone.length} loads)`, wrong.length === 0 && early === lone.length, wrong.join(' | ') || (early === lone.length ? '' : 'the page was not laid out before the stylesheet came in every load: the check tried nothing there'));
+                else check(`3. a project page with one photo stays at its top when its set's stylesheet arrives late and the page is laid out before it is there: nothing snaps, before the stylesheet or after it, so nothing scrolls the page by itself (390 × 844, with a mouse; ${lone.map(p => p.data.slug).join(', ')}; laid out with client/project.css and without the set's stylesheet in ${early} of ${lone.length} loads)`, mouse && wrong.length === 0 && early === lone.length, (mouse ? '' : 'this browser has no fine pointer; ') + (wrong.join(' | ') || (early === lone.length ? '' : 'the page was not laid out before the stylesheet came in every load: the check tried nothing there')));
             }
-            // 3. From 900px, until the slideshow's script has run. The photos of a set are then one under the other (as with
-            // JavaScript off), and from 900px a slide is only as tall as its photo and the row under it: so the second photo
-            // stood in the first window, under the first, and vanished when the script arrived (on 15 of the 21 pages with
-            // several photos at 1366 × 710, measured: for half a second on a fast connection, for seconds on a slow one).
-            // While a set of several photos waits for its script, its first slide is therefore as tall as the window under
-            // the header, as it is below 900px (components/project-slides.css, where scripting is enabled): nothing of a
-            // photo the script will hide is in the window, and the first photo is exactly where the script shows it. The
-            // script is held back here until the page has been measured without it; a load in which it was there already
-            // tried nothing and fails the check. (With JavaScript off no script is waited for and the photos follow each
-            // other directly: that state has its own check further down.)
+            // 3. Until the slideshow's script has run. Where scripting is on, a set that is not yet defined shows its first photo
+            // only, and the row under it is as tall as it will be with the chevrons (components/project-slides.css), so the page
+            // is laid out as it will be after the script: nothing in the window moves when it arrives (1 Dec 2026, the
+            // coordinator's decision for the owner's "no reserved blank": until then the first slide was a window tall while it
+            // waited, below 900px always and from 900px for a set of several photos, and the text below rose into view, or a
+            // later photo stood in the window and vanished). Every project page with photos, at 390 × 844, 800 × 600 and
+            // 1366 × 710, the script held back until the page has been measured without it (a load in which it was there
+            // already tried nothing and fails the check): the first photo, its caption, every set's top, the information's
+            // first line, "previous" and "next", and the page's length, before and after, within half a pixel; and before it
+            // no photo but each set's first shows.
             {
-                const waiting = published.filter(scripted);
+                const waiting = published.filter(q => photos(q).length);
                 const flashed = [];
                 let held = 0;
-                for (const [width, height] of [[1366, 710], [900, 600]]) {
+                let loads = 0;
+                for (const [width, height] of [[390, 844], [800, 600], [1366, 710]]) {
                     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
                     const early = await context.newPage();
                     let let_in = false;
@@ -4083,40 +4214,123 @@ try {
                         if (!let_in) await new Promise(r => { wake = r; });
                         await route.continue();
                     });
-                    // Every photo that shows, set by set: its place in its set and its box.
                     const look = () => early.evaluate(() => {
+                        const box = (el) => { if (!el || !el.getClientRects().length) return null; const b = el.getBoundingClientRect(); return { top: b.top, left: b.left, width: b.width, height: b.height }; };
                         const sets = [...document.querySelectorAll('project-slides')];
+                        const first = sets[0]?.querySelector('.slide');
                         return {
                             defined: sets.filter(set => set.matches(':defined')).length,
                             y: scrollY,
                             vh: innerHeight,
-                            photos: sets.flatMap((set, n) => [...set.querySelectorAll('.slide')].map((sl, i) => ({ sl, i })).filter(({ sl }) => sl.getClientRects().length).map(({ sl, i }) => { const r = sl.querySelector('.frame').getBoundingClientRect(); return { n, i, top: r.top, bottom: r.bottom, left: r.left, width: r.width, height: r.height }; })),
+                            length: document.documentElement.scrollHeight,
+                            parts: {
+                                photo: box(first?.querySelector('.frame')),
+                                caption: box(first?.querySelector('.caption')),
+                                sets: sets.map(set => box(set)),
+                                line: box(document.querySelector('#project-info :is(.facts > p, .description p, .links li)')),
+                                previous: box(document.querySelector('#project-info .neighbours .prev span')),
+                                next: box(document.querySelector('#project-info .neighbours .next span')),
+                            },
+                            later: sets.flatMap((set, n) => [...set.querySelectorAll('.slide')].map((sl, i) => ({ n, i, shown: sl.getClientRects().length > 0 })).filter(f => f.i > 0 && f.shown)),
                         };
                     });
                     for (const p of waiting) {
-                        let_in = false;
+                        let_in = !scripted(p);
                         await early.goto(`${base}/projects/${p.data.slug}/`, { waitUntil: 'commit' });
-                        // The page as it is before its script: parsed, every stylesheet there.
+                        // The page as it is before its script: parsed, every stylesheet there, the fonts loaded.
                         await early.waitForFunction(() => document.readyState !== 'loading' && Boolean(document.querySelector('#project-info')) && [...document.querySelectorAll('link[rel=stylesheet]')].every(l => l.sheet), null, { timeout: 15000 });
+                        await early.evaluate(() => document.fonts.ready.then(() => true));
                         const before = await look();
                         let_in = true;
                         wake();
                         await slidesReady(early);
                         const after = await look();
                         const where = `${p.data.slug} at ${width} × ${height}`;
-                        if (before.defined === 0) held++;
-                        const first = (m) => m.photos.find(f => f.n === 0 && f.i === 0);
-                        const [was, is] = [first(before), first(after)];
-                        const early2 = before.photos.filter(f => f.i > 0 && f.top < before.vh && f.bottom > 0);
-                        if (early2.length) flashed.push(`${where}: before the script ${early2.map(f => `photo ${f.i + 1} of set ${f.n + 1} shows from ${Math.round(f.top)}px down`).slice(0, 2).join(', ')}`);
-                        if (!was || !is || ['top', 'left', 'width', 'height'].some(k => Math.abs(was[k] - is[k]) > 0.5) || before.y !== 0 || after.y !== 0) flashed.push(`${where}: the first photo is at ${was?.left}, ${was?.top} (${was?.width} × ${was?.height}) before the script and at ${is?.left}, ${is?.top} (${is?.width} × ${is?.height}) after it; the page at ${before.y}, then ${after.y}`);
-                        if (after.photos.some(f => f.i > 0)) flashed.push(`${where}: with the script there a later photo of a set still shows`);
+                        if (scripted(p)) { loads++; if (before.defined === 0) held++; }
+                        if (before.later.length) flashed.push(`${where}: before the script ${before.later.slice(0, 2).map(f => `photo ${f.i + 1} of set ${f.n + 1}`).join(', ')} shows`);
+                        const moved = [];
+                        const compare = (name, a, b) => {
+                            if (!a && !b) return;
+                            if (!a || !b || ['top', 'left', 'width', 'height'].some(k => Math.abs(a[k] - b[k]) > 0.5)) moved.push(`${name} ${a ? `${Math.round(a.left)}, ${Math.round(a.top * 100) / 100} (${Math.round(a.width)} × ${Math.round(a.height * 100) / 100})` : 'none'} → ${b ? `${Math.round(b.left)}, ${Math.round(b.top * 100) / 100} (${Math.round(b.width)} × ${Math.round(b.height * 100) / 100})` : 'none'}`);
+                        };
+                        for (const k of ['photo', 'caption', 'line', 'previous', 'next']) compare(k, before.parts[k], after.parts[k]);
+                        before.parts.sets.forEach((b, n) => compare(`set ${n + 1}`, b, after.parts.sets[n]));
+                        if (Math.abs(before.length - after.length) > 0.5) moved.push(`the page ${before.length}px long, then ${after.length}px`);
+                        if (before.y !== 0 || after.y !== 0) moved.push(`the page at ${before.y}, then ${after.y}`);
+                        if (moved.length) flashed.push(`${where}: ${moved.join('; ')}`);
                     }
                     await context.close();
                 }
-                if (!waiting.length) check('3. from 900px until the slideshow\'s script has run: ok (no project in content has a set of several photos; the check was skipped)', true);
-                else check(`3. from 900px, until the slideshow's script has run, nothing of a photo that the script will hide is in the window, and the first photo is where the script shows it: the page opens on one photo and stays on it (1366 × 710 and 900 × 600; the ${waiting.length} pages with a set of several photos; measured before the script in ${held} of ${2 * waiting.length} loads)`,
-                    flashed.length === 0 && held === 2 * waiting.length, flashed.slice(0, 4).join(' | ') || (held === 2 * waiting.length ? '' : 'the script was there before the page could be measured without it: the check tried nothing in some loads'));
+                check(`3. until the slideshow's script has run, a project page is laid out as after it: each set shows its first photo only, and the first photo, its caption, every set, the information's first line, "previous" and "next" and the page's length are where the script leaves them, within half a pixel (390 × 844, 800 × 600 and 1366 × 710; the ${waiting.length} pages with photos; the script held back until the page was measured in ${held} of ${loads} loads of the ${waiting.filter(scripted).length} pages that load it)`,
+                    flashed.length === 0 && loads > 0 && held === loads, flashed.slice(0, 4).join(' | ') || (held === loads ? '' : 'the script was there before the page could be measured without it: the check tried nothing in some loads'));
+            }
+            // 3. Before the slideshow's script, a page asks only for the photos it will show first: each set's first photo,
+            // and in the first set the second as well, which is loaded ahead (`eager`), and nothing else (until 1 Dec 2026 a
+            // waiting page showed every photo one under the other, and the browser fetched most of them: 11 of 11 on Thesis
+            // Design Support at 390 × 844). On the page with the most photos in one set, the page with several sets and one
+            // page with one photo, at 390 × 844 and 1366 × 710, the script held back, every request for a file under /images/.
+            {
+                const tried = [...new Set([many, multi, single].filter(Boolean))];
+                const extra = [];
+                const counts = [];
+                for (const [width, height] of [[390, 844], [1366, 710]]) {
+                    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+                    const early = await context.newPage();
+                    let asked = [];
+                    early.on('request', (r) => { if (new URL(r.url()).pathname.startsWith('/images/')) asked.push(decodeURIComponent(new URL(r.url()).pathname)); });
+                    await early.route('**/client/project.js', () => {});
+                    for (const p of tried) {
+                        asked = [];
+                        await early.goto(`${base}/projects/${p.data.slug}/`, { waitUntil: 'commit' });
+                        await early.waitForFunction(() => document.readyState !== 'loading' && [...document.querySelectorAll('link[rel=stylesheet]')].every(l => l.sheet), null, { timeout: 15000 });
+                        await early.waitForTimeout(1000);
+                        // Each file asked for, as the photo (set, place) whose `src` or `srcset` names it.
+                        const named = await early.evaluate((files) => {
+                            const of = [...document.querySelectorAll('project-slides')].flatMap((set, n) => [...set.querySelectorAll('.slide')].map((sl, i) => ({ n, i, urls: [...sl.querySelectorAll('img, source')].flatMap(e => [e.getAttribute('src'), ...(e.getAttribute('srcset') ?? '').split(',').map(x => x.trim().split(/\s+/)[0])]).filter(Boolean).map(u => decodeURIComponent(new URL(u, location.href).pathname)) })));
+                            return files.map(f => of.find(o => o.urls.includes(f)) ?? null).map(o => (o ? `${o.n}:${o.i}` : 'none'));
+                        }, asked);
+                        const allowed = (k) => { const [n, i] = k.split(':').map(Number); return i === 0 || (n === 0 && i === 1); };
+                        counts.push(`${p.data.slug} at ${width}: ${asked.length} of ${photos(p).length}`);
+                        const wrong = named.filter(k => k === 'none' || !allowed(k));
+                        if (wrong.length || new Set(named).size !== named.length) extra.push(`${p.data.slug} at ${width} × ${height}: ${named.join(', ')}`);
+                    }
+                    await context.close();
+                }
+                check(`3. before the slideshow's script a project page asks for no photo but each set's first and the first set's second, each once (${counts.join('; ')})`, extra.length === 0 && counts.length > 0, extra.slice(0, 4).join(' | '));
+            }
+            // 3. Where scripting is on and the slideshow's script never comes (a failed request: client/project.js or
+            // components/project-slides.js blocked), every photo still shows, by CSS alone: the hiding of a waiting set's later
+            // photos is an animation of 5s (components/project-slides.css), after which the set is as with JavaScript off, every
+            // photo one under the other with its caption. A second after the load only the first photo of each set shows; within
+            // ten seconds every one, in order. On the page with the most photos in one set and the page with several sets, at
+            // 390 × 844 and 1366 × 710.
+            {
+                const tried = [...new Set([many, multi].filter(Boolean))];
+                const wrong = [];
+                let runs = 0;
+                for (const blocked of ['client/project.js', 'components/project-slides.js']) {
+                    for (const [width, height] of [[390, 844], [1366, 710]]) {
+                        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+                        const early = await context.newPage();
+                        await early.route(`**/${blocked}`, route => route.abort());
+                        for (const p of tried) {
+                            const t0 = Date.now();
+                            await early.goto(`${base}/projects/${p.data.slug}/`, { waitUntil: 'commit' });
+                            await early.waitForFunction(() => document.readyState !== 'loading' && [...document.querySelectorAll('link[rel=stylesheet]')].every(l => l.sheet), null, { timeout: 15000 });
+                            const shown = () => early.evaluate(() => [...document.querySelectorAll('project-slides')].map(set => [...set.querySelectorAll('.slide')].filter(sl => sl.getClientRects().length).length).join());
+                            await early.waitForTimeout(Math.max(0, 1000 - (Date.now() - t0)));
+                            const soon = Date.now() - t0 < 4000 ? await shown() : 'late';
+                            const all = setsOf(p).map(set => set.length).join();
+                            const done = await early.waitForFunction(n => [...document.querySelectorAll('project-slides')].map(set => [...set.querySelectorAll('.slide')].filter(sl => sl.getClientRects().length).length).join() === n, all, { timeout: 10000 }).then(() => true, () => false);
+                            const order = await early.evaluate(() => { const f = [...document.querySelectorAll('project-slides .slide')].map(sl => [sl.querySelector('.frame').getBoundingClientRect(), sl.querySelector('.caption')?.getBoundingClientRect()]); return f.every(([fr, cap], i) => (!cap || cap.top >= fr.bottom - 0.5) && (i === 0 || fr.top >= (f[i - 1][1] ?? f[i - 1][0]).bottom - 0.5)); });
+                            const defined = await early.evaluate(() => document.querySelectorAll('project-slides:defined').length);
+                            runs++;
+                            if (soon !== setsOf(p).map(() => 1).join() || !done || !order || defined) wrong.push(`${p.data.slug} at ${width} × ${height}, ${blocked} blocked: after a second ${soon} of ${all} show, ${done ? 'then every one' : 'and never every one'}${order ? '' : ', not one under the other'}`);
+                        }
+                        await context.close();
+                    }
+                }
+                check(`3. where the slideshow's script never comes (client/project.js or components/project-slides.js blocked), a second after the load each set shows its first photo, and within ten seconds every photo shows, one under the other with its caption (${tried.map(p => p.data.slug).join(', ')}; 390 × 844 and 1366 × 710; ${runs} loads)`, wrong.length === 0 && runs > 0, wrong.slice(0, 4).join(' | '));
             }
             // 3. The pages of text with one picture, About and Collaborations (client/sheet.css), on a page of their
             // own that watches the document from the moment the parser is done: before the module script runs.
@@ -6204,9 +6418,8 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         // The project pages' two layouts without a script (the loop above ran in a window 1280px wide): every photo of
         // every set is on the page, one under the other in set order, each with its caption under it and no chevron;
         // the first is exactly where the script shows it; the information is beside the photos from 900px and after
-        // them below. Below 900px, photos one under the other are a state the page must not snap in (it scrolls
-        // freely), while a page whose sets hold one photo each is in its final state without a script, and snaps;
-        // from 900px nothing snaps.
+        // them below. Nothing snaps at any width (since 1 Dec 2026; until then a page whose sets hold one photo each
+        // snapped below 900px with a mouse, without a script as with one).
         const plain = [];
         for (const [width, height] of [[390, 844], [1366, 710]]) {
             await page.setViewportSize({ width, height });
@@ -6297,7 +6510,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         check('1. with JavaScript off the index shows every row', rowsShown === published.length);
         if (many) check('1. with JavaScript off a project page shows every photo', photosShown === photos(many).length, `${photosShown}/${photos(many).length}`);
         if (many && firstSet(many).length > 1) check('3. with JavaScript off a page whose photos are one under the other does not snap (390px)', snaps['stacked 390'] === 'none', snaps['stacked 390']);
-        if (single) check('3. below 900px a page with one photo snaps without a script (390px)', String(snaps['single 390']).includes('mandatory'), snaps['single 390']);
+        if (single) check('3. below 900px a page with one photo does not snap without a script, as it does not with one (390px; until 1 Dec 2026 it snapped)', snaps['single 390'] === 'none', snaps['single 390']);
         check('3. from 900px no project page snaps, with or without a script (1366px)', Object.entries(snaps).filter(([k]) => k.endsWith(' 1366')).every(([, v]) => v === 'none') && Object.keys(snaps).some(k => k.endsWith(' 1366')), JSON.stringify(snaps));
         if (multi) {
             const want = setsOf(multi).map(set => set.length);
