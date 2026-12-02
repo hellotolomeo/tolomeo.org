@@ -2156,8 +2156,18 @@ try {
                 return r.dataset.slug;
             }, tagA);
             await set((await cols()).gridMax, (await cols()).list);
-            await restOn(pend, 'row');
-            await p.evaluate(([s, t]) => document.querySelector(`#row-${CSS.escape(s)} .tag[data-tag="${CSS.escape(t)}"]`).click(), [pend, tagA]);
+            // The pointer's coming to the row (its mouseover and pointermove) and the click on the tag are dispatched in one task,
+            // so that the click comes before the rest is over whatever the machine (review of step 2, C-F3: with a real move
+            // and a separate click, more than INDEX_REST ms between them let the glide happen first, and the check went to
+            // its "skipped" branch, which holds only that nothing was thrown).
+            await p.evaluate(([s, t]) => {
+                const row = document.getElementById(`row-${s}`);
+                const b = row.querySelector('.years').getBoundingClientRect();
+                const at = { clientX: b.left + 2, clientY: b.top + b.height / 2, bubbles: true };
+                row.querySelector('.years').dispatchEvent(new MouseEvent('mouseover', at));
+                row.querySelector('.years').dispatchEvent(new PointerEvent('pointermove', { ...at, pointerType: 'mouse' }));
+                row.querySelector(`.tag[data-tag="${CSS.escape(t)}"]`).click();
+            }, [pend, tagA]);
             await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
             await scrolled();
             const pending = await p.evaluate(([s, x, y]) => ({ search: location.search, under: document.elementFromPoint(x, y)?.closest('[data-slug]')?.dataset.slug === s }), [pend, ...Object.values(await spot(pend, 'row'))]);
@@ -6228,7 +6238,18 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                     const b = at.bars[k];
                     if (b.max <= 0) continue;
                     await page.mouse.click((b.left + b.right) / 2, b.bottom - 4);
-                    await page.waitForFunction(i => { const s = document.querySelectorAll('project-index :is(.scroll, .rows)')[i]; const a = s.scrollTop; return new Promise(r => setTimeout(() => r(s.scrollTop === a && a > 0), 150)); }, k, { timeout: 5000 }).catch(() => {});
+                    // The bar's click scrolls smoothly (about 200ms): wait until the column has moved and has kept one place for
+                    // 150ms. The predicate is synchronous and keeps its last reading on the page: Playwright takes a predicate's
+                    // returned Promise as an answer at once, whatever it resolves to (review of step 2, C-F2: this wait, written so,
+                    // read the column some 150ms after the click, mid-scroll, and once read 79px of a page's scroll).
+                    await page.evaluate(() => { window.__still = null; });
+                    await page.waitForFunction(i => {
+                        const top = document.querySelectorAll('project-index :is(.scroll, .rows)')[i].scrollTop;
+                        const now = performance.now();
+                        const w = window.__still;
+                        if (!w || w.top !== top) { window.__still = { top, since: now }; return false; }
+                        return top > 0 && now - w.since >= 150;
+                    }, k, { timeout: 5000, polling: 16 }).catch(() => {});
                     const after = await bars(page);
                     const moved = after.bars[k].at;
                     if (after.url !== `${base}/` || !(moved >= Math.min(b.max - 15, b.client * 0.5) && moved <= Math.min(b.max, b.client) + 1)) off.push(`a click on the ${name}'s bar moved it ${moved}px (a page is ${b.client}px) and left ${after.url}`);
