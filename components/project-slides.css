@@ -216,18 +216,21 @@ project-slides:not(:defined) .slide:not(:first-child) {
   }
 
   project-slides .arrow::before {
-    top: 6px;
-    bottom: auto;
-    left: 6px;
-    right: auto;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--ground);
+    content: none;
   }
 
   project-slides .arrow svg {
-    position: relative;
+    color: var(--ground);
+    opacity: 0.8;
+    filter: drop-shadow(0 0 1px var(--text));
+  }
+
+  project-slides .arrow path {
+    stroke-width: 2;
+  }
+
+  project-slides .arrow:is(:hover, :focus-visible) svg {
+    opacity: 1;
   }
 
   project-slides .dots {
@@ -247,7 +250,7 @@ project-slides:not(:defined) .slide:not(:first-child) {
     opacity: 0;
   }
 
-  project-slides:is(:hover, :focus-within) .arrow {
+  project-slides:is(:hover, :has(:focus-visible)) .arrow {
     opacity: 1;
   }
 }

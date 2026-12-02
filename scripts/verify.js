@@ -1055,7 +1055,7 @@ const lie = (page) => page.evaluate(() => {
     const type = (el) => { const s = getComputedStyle(el); return [s.fontSize, s.lineHeight, s.fontWeight].join(' / '); };
     // The element itself is what is at its middle: nothing lies over it.
     const onTop = (el) => { const b = el.getBoundingClientRect(); const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(at) && (at === el || el.contains(at)); };
-    const chevron = (el) => (seen(el) ? { ...box(el), drawing: box(el.querySelector('svg')), colour: getComputedStyle(el).color, backing: [getComputedStyle(el, '::before').backgroundColor, getComputedStyle(el, '::before').borderRadius, box(el).width ? getComputedStyle(el, '::before').width : ''].join(' ') } : null);
+    const chevron = (el) => (seen(el) ? { ...box(el), drawing: box(el.querySelector('svg')), colour: getComputedStyle(el).color, look: [getComputedStyle(el.querySelector('path')).stroke, getComputedStyle(el.querySelector('svg')).filter, getComputedStyle(el.querySelector('svg')).opacity, getComputedStyle(el, '::before').content].join(' | ') } : null);
     const word = (side) => {
         const a = document.querySelector(`#project-info .neighbours .${side}`);
         if (!a) return null;
@@ -1074,6 +1074,7 @@ const lie = (page) => page.evaluate(() => {
         wide: document.documentElement.scrollWidth,
         mouse: matchMedia('(hover: hover) and (pointer: fine)').matches,
         ground: getComputedStyle(document.body).backgroundColor,
+        ink: getComputedStyle(document.body).color,
         snap: getComputedStyle(document.documentElement).scrollSnapType,
         head: box(document.querySelector('.project-head')),
         headOnTop: onTop(document.querySelector('.back a')) && onTop(document.querySelector('.project-head h1 a')),
@@ -1144,7 +1145,7 @@ const infoOff = (at) => {
 // half's left edge). The row is as wide as the photo from 900px and as the page less 24px on either side
 // below 900px. Below 900px the chevrons are in that row's side columns, at its very ends, 44px tall in the
 // middle of the row (52px with the 8px above them); from 900px they are on the photo, 44 × 44 at its left and
-// right edges in the middle of its height, their drawing in the middle of a 32px disc of the ground colour.
+// right edges in the middle of its height, their drawing in the ground colour with a soft edge of the text colour, no disc.
 // The chevron's drawing is 12.4 × 14.3 in the link colour.
 // A set is as tall as its photo, its dots and that row. From 900px a set that is alone on its page ends where
 // the row ends; one of several sets ends 20px under its row (the last of them 52px more, on a page with
@@ -1184,7 +1185,7 @@ const offDesign = (set, at) => {
         const span = d.wide ? { left: row.left + column, right: row.right - column } : row;
         if (!g) off.push('no dots');
         else {
-            const each = Math.min(24, (span.right - span.left) / set.count);
+            const each = Math.min(12, (span.right - span.left) / set.count);
             if (!near(g.top, set.frame.bottom + 4) || !near(g.height, 24) || !near(g.left, span.left) || !near(g.right, span.right)) off.push(`the dots' row from ${g.left} to ${g.right}, ${g.top - set.frame.bottom} under the photo, not ${span.left} to ${span.right}, 4 under`);
             if (g.dots.length !== set.count || g.dots.some(b => !near(b.width, each, 0.05) || !near(b.height, 24)) || !near((g.dots[0].left + g.dots.at(-1).right) / 2, (span.left + span.right) / 2)) off.push(`${g.dots.length} dots of ${g.dots.map(b => b.width.toFixed(1)).join(', ')}px, not ${set.count} of ${each.toFixed(1)}px, centred`);
             below = g.bottom;
@@ -1205,7 +1206,10 @@ const offDesign = (set, at) => {
         if (d.wide) {
             if (!near(arrow.width, 44) || !near(arrow.height, 44) || (arrow === set.prev ? !near(arrow.left, set.frame.left) : !near(arrow.right, set.frame.right)) || !near(arrow.top + 22, set.frame.top + set.frame.height / 2)) off.push(`${name} chevron ${arrow.width}×${arrow.height} from ${arrow.left} to ${arrow.right}, ${arrow.top - set.frame.top} down the photo, not 44 × 44 on its ${name} edge in the middle of its height`);
             if (!near(g.left + g.width / 2, arrow.left + 22, 0.05) || !near(g.top + g.height / 2, arrow.top + 22, 0.05)) off.push(`${name} chevron's drawing not in the middle of its button`);
-            if (arrow.backing !== `${at.ground} 50% 32px`) off.push(`${name} chevron's backing ${arrow.backing}, not a 32px disc of ${at.ground}`);
+            // No disc (2 Dec 2026, the owner: "the arrows on the images should just be a semi-transparent arrow that shows on hover,
+            // not the circle"): the drawing in the ground colour with a soft edge of the text colour, at 0.8 until it is pointed at.
+            const want = `${at.ground} | drop-shadow(${at.ink} 0px 0px 1px) | 0.8 | none`;
+            if (arrow.look !== want) off.push(`${name} chevron drawn ${arrow.look}, not ${want}`);
         } else {
             if (!near(arrow.width, d.chevron) || (arrow === set.prev ? !near(arrow.left, row.left) : !near(arrow.right, row.right))) off.push(`${name} chevron from ${arrow.left} to ${arrow.right}, not at the row's end`);
             const want = below + (tall - 52) / 2 + 8;
@@ -1214,7 +1218,7 @@ const offDesign = (set, at) => {
             if (!near(g.top + g.height / 2, arrow.top + arrow.height / 2, 0.05)) off.push(`${name} chevron's drawing not in the middle of its button`);
         }
         if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height}`);
-        if (arrow.colour !== 'rgb(153, 86, 122)') off.push(`${name} chevron ${arrow.colour}`);
+        if (!d.wide && arrow.colour !== 'rgb(153, 86, 122)') off.push(`${name} chevron ${arrow.colour}`);
     }
     const dots = set.count > 1 ? 28 : 0;
     const height = frame.height + dots + tall + (d.wide ? (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : 0);
@@ -3034,7 +3038,8 @@ try {
             const second = await look();
             const muts = await page.evaluate(() => window.__mutations());
             const other = muts.filter(m => !['attributes LI [class]', 'attributes IMG [loading]', 'characterData #text'].includes(m));
-            check('3. the "next" chevron shows the second photo, between two chevrons, and keeps focus', second.shown === 1 && second.current === 1 && second.prev && second.next && second.focus.includes('next'), JSON.stringify(second));
+            const letGo = await page.evaluate(() => !document.activeElement?.closest('project-slides') && !document.querySelector('project-slides :focus-visible'));
+            check('3. a click of the mouse on the "next" chevron shows the second photo, between two chevrons, and leaves focus on no control of the set (no ring, nothing that keeps the chevrons shown)', second.shown === 1 && second.current === 1 && second.prev && second.next && !second.focus.includes('arrow') && letGo, JSON.stringify({ ...second, letGo }));
             check('3. changing photo touches only the current class, the next photo\'s loading and the status line', other.length === 0, other.slice(0, 5).join('; '));
             // A click on the photo opens it in the full view (client/gallery.js) at once: no photo moves on, and
             // closed, the left arrow key goes back.
@@ -3109,6 +3114,8 @@ try {
             await page.click(`${top} .current .dot:nth-child(${count})`);
             const clicked = await dotsAt();
             if (dotOff(clicked, count - 1) || clicked.open) tried.push(`a click on the last dot: ${dotOff(clicked, count - 1)} ${clicked.open ? 'and the full view opened' : ''}`);
+            // A click of the mouse lets focus go; from the keyboard the current dot has it.
+            await page.focus(`${top} .current .dot[aria-current="true"]`);
             for (const [key, at] of [['Home', 0], ['ArrowRight', 1], ['ArrowRight', 2], ['ArrowLeft', 1], ['End', count - 1]]) {
                 await page.keyboard.press(key);
                 const v = await dotsAt();
@@ -3135,10 +3142,37 @@ try {
             await page.click(`${top} .current .next`);
             const stepped = await dotsAt();
             await page.mouse.move(1300, 650);
-            await page.focus(`${top} .current .prev`);
+            // Keyboard focus: Tab from the header's title lands on the chevron, with its ring.
+            await page.evaluate(() => document.querySelector('.project-head h1 a').focus());
+            await page.keyboard.press('Tab');
+            await page.waitForFunction(() => [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].every(a => getComputedStyle(a).opacity === '1'), null, { timeout: 3000 }).catch(() => {});
             const focused = await shown();
-            check('3. from 900px the chevrons are on the photo: hidden while the set is not pointed at, shown while it is pointed at or holds keyboard focus; a click on one moves one photo and does not open the full view',
-                away === '0' && over === '1' && stepped.index === 1 && stepped.open === 0 && focused === '1,1', JSON.stringify({ away, over, stepped: [stepped.index, stepped.open], focused }));
+            const ringed = await page.evaluate(() => document.activeElement?.matches('project-slides:first-of-type .slide.current .arrow:focus-visible') && getComputedStyle(document.activeElement.querySelector('svg')).outlineStyle === 'solid');
+            check('3. from 900px the chevrons are on the photo: hidden while the set is not pointed at, shown while it is pointed at or holds keyboard focus (with its ring); a click on one moves one photo and does not open the full view',
+                away === '0' && over === '1' && stepped.index === 1 && stepped.open === 0 && focused === '1,1' && ringed, JSON.stringify({ away, over, stepped: [stepped.index, stepped.open], focused, ringed }));
+            // The owner, 2 Dec 2026: "when i click through the images on the last project, the left arrow is still visible even when
+            // i mouse off the image". Clicked through to the last photo with the mouse, the pointer then off the set: no chevron shows
+            // and nothing has a ring; the same with the last click on a dot. With the keyboard (Enter on the chevron) focus follows
+            // from photo to photo with its ring, and the chevrons stay shown with the pointer away.
+            const stuck = async () => {
+                await page.mouse.move(1300, 650);
+                await page.waitForFunction(() => [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].every(a => getComputedStyle(a).opacity === '0'), null, { timeout: 3000 }).catch(() => {});
+                return page.evaluate(() => ({ index: document.querySelector('project-slides').state.index, shown: [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].map(a => getComputedStyle(a).opacity).join(), ring: Boolean(document.querySelector('project-slides :focus-visible')), focus: document.activeElement?.closest('project-slides') ? document.activeElement.className : 'outside' }));
+            };
+            await page.evaluate(() => { document.activeElement?.blur(); document.querySelector('project-slides').goTo(0); });
+            for (let i = 0; i < count - 1; i++) { await page.hover(`${top} .current .frame`); await page.click(`${top} .current .next`); }
+            const byChevron = await stuck();
+            await page.hover(`${top} .current .frame`);
+            await page.click(`${top} .current .dot:nth-child(2)`);
+            const byDot = await stuck();
+            await page.evaluate(() => { document.querySelector('project-slides').goTo(0); document.querySelector('.project-head h1 a').focus(); });
+            await page.keyboard.press('Tab');
+            for (let i = 0; i < count - 1; i++) await page.keyboard.press('Enter');
+            await page.mouse.move(1300, 650);
+            await page.waitForTimeout(300);
+            const keyed = await page.evaluate(() => ({ index: document.querySelector('project-slides').state.index, shown: [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].map(a => getComputedStyle(a).opacity).join(), ring: Boolean(document.activeElement?.matches('project-slides:first-of-type .slide.current .arrow:focus-visible')) }));
+            check(`3. from 900px, clicked through to the last photo with the mouse (the chevron, then a dot) and the pointer moved off the set, no chevron shows and no control has a ring; with the keyboard (Enter on the chevron, through to the last photo) focus follows with its ring and the chevrons stay shown (${many.data.slug})`,
+                byChevron.index === count - 1 && byChevron.shown === '0' && !byChevron.ring && byDot.index === 1 && byDot.shown === '0,0' && !byDot.ring && keyed.index === count - 1 && keyed.shown === '1' && keyed.ring, JSON.stringify({ byChevron, byDot, keyed }));
             await page.evaluate(() => document.activeElement?.blur());
         }
         // The page as the server sent it, parsed again in the page: is the document still that?
@@ -3799,7 +3833,8 @@ try {
                     if (start.sets.length !== counts.length || later < 0) return { later, ok: false, said: `${p.data.slug}: ${start.sets.length} slideshows on the page, ${counts.join(' + ') || 'no'} photos wanted` };
                     await page.evaluate(i => document.querySelectorAll('project-slides')[i].scrollIntoView({ behavior: 'instant' }), later);
                     await rest(page);
-                    await page.click(`project-slides:nth-of-type(${later + 1}) .current .next`);
+                    await page.focus(`project-slides:nth-of-type(${later + 1}) .current .next`);
+                    await page.keyboard.press('Enter');
                     await page.waitForFunction(i => document.querySelectorAll('project-slides')[i].state.index > 0, later, { timeout: 5000 }).catch(() => {});
                     const moved = (await lie(page)).sets.map(set => set.current).join();
                     const focus = await page.evaluate(i => document.activeElement?.closest('project-slides') === document.querySelectorAll('project-slides')[i] && document.activeElement.classList.contains('arrow'), later);
@@ -3808,7 +3843,7 @@ try {
                 const own = multis.find(p => setsOf(p).slice(1).some(set => set.length > 1));
                 const tried = madePage.error ? [{ later: -1, ok: false, said: `the made-up page could not be made: ${madePage.error}` }] : [await laterNext(madePage)];
                 if (own) tried.push(await laterNext(own));
-                check(`3. the "next" chevron of a later set moves that set only, and keeps focus on a chevron of that set (set ${tried[0].later + 1} of the made-up page, ${MADE_SETS.join(' + ')} photos; ${own ? `set ${tried[1].later + 1} of ${own.data.slug}, ${setsOf(own).map(set => set.length).join(' + ')}` : 'no project in content has a later set of several photos'})`,
+                check(`3. the "next" chevron of a later set, pressed from the keyboard, moves that set only, and keeps focus on a chevron of that set (set ${tried[0].later + 1} of the made-up page, ${MADE_SETS.join(' + ')} photos; ${own ? `set ${tried[1].later + 1} of ${own.data.slug}, ${setsOf(own).map(set => set.length).join(' + ')}` : 'no project in content has a later set of several photos'})`,
                     tried.every(t => t.ok), tried.map(t => t.said).join('; '));
             }
 

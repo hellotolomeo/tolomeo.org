@@ -47,13 +47,16 @@ class ProjectSlides extends BaseComponent {
             e.preventDefault();
             return;
         }
+        // A click of the mouse (detail 1 and up; Enter or the space bar on a button make one of 0) hands
+        // focus to nothing, so it leaves no ring and nothing that keeps the chevrons shown.
+        const pointer = e.detail > 0;
         const dot = e.target.closest('.dot');
         if (dot) {
-            this.goTo(Number(dot.dataset.index));
+            this.goTo(Number(dot.dataset.index), pointer);
             return;
         }
         const action = e.target.closest('[data-action]')?.dataset.action;
-        if (action) this.go(action === 'prev' ? -1 : 1);
+        if (action) this.go(action === 'prev' ? -1 : 1, pointer);
     }
 
     // The dots from the keyboard: left / right the photo before and after, Home and End the first and
@@ -128,20 +131,21 @@ class ProjectSlides extends BaseComponent {
     }
 
     // The full view moves the set to the photo it shows.
-    goTo(index) {
-        this.go(index - this.state.index);
+    goTo(index, pointer = false) {
+        this.go(index - this.state.index, pointer);
     }
 
-    go(step) {
+    go(step, pointer = false) {
         const index = Math.min(this.state.images.length - 1, Math.max(0, this.state.index + step));
         if (index === this.state.index) return;
         // A focused chevron leaves with its photo, however the photo was changed (the chevron
         // itself, or an arrow key while it had focus): focus goes to the same chevron of the
         // new photo, or to the other one at either end. A focused dot hands focus to the
-        // current dot of the new photo.
+        // current dot of the new photo. After a click of the mouse focus is let go instead.
         const focused = this.contains(document.activeElement) ? document.activeElement : null;
         this.setState({ index, near: true });
-        if (focused?.classList.contains('dot')) this.querySelector('.current .dot[aria-current="true"]')?.focus();
+        if (focused && pointer) focused.blur();
+        else if (focused?.classList.contains('dot')) this.querySelector('.current .dot[aria-current="true"]')?.focus();
         else if (focused) (this.querySelector(`.current .${step < 0 ? 'prev' : 'next'}`) ?? this.querySelector('.current .arrow'))?.focus();
     }
 }
