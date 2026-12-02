@@ -1,2 +1,3 @@
 nunjucks   3.2.4   https://github.com/mozilla/nunjucks       BSD-2-Clause   lib/vendor/nunjucks.LICENSE
 idiomorph  0.8.0   https://github.com/bigskysoftware/idiomorph  0BSD        lib/vendor/idiomorph.LICENSE
+photoswipe 5.4.4   https://github.com/dimsemenov/PhotoSwipe  MIT  lib/vendor/photoswipe.LICENSE (core only: photoswipe.min.js is dist/photoswipe.esm.min.js, photoswipe.css is dist/photoswipe.css)

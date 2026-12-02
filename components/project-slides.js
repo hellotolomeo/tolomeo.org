@@ -4,12 +4,11 @@ import BaseComponent from '../client/lib/BaseComponent.js';
  * One set of a project page's photos, one at a time; a page has one of these
  * per set, one under the other. Every photo is in the HTML; `index` says which
  * is the current one, and the stylesheet shows only that. The chevrons, a
- * click on the photo and the left / right arrow keys move through them; the
- * chevron that leads nowhere is not printed, so the first photo has no
- * "previous" and the last no "next". The next photo is loaded ahead.
- * (client/zoom.js, which opens a photo to the full window on a double click,
- * holds a click on a photo back for a moment and then hands it on: it arrives
- * here as the same click, a little later.)
+ * left / right arrow keys move through them; the chevron that leads nowhere
+ * is not printed, so the first photo has no "previous" and the last no
+ * "next". The next photo is loaded ahead. A click on the photo opens it in
+ * the full view (client/gallery.js), which steps through the set and moves
+ * this one with it (goTo()).
  * Until this class is defined (JavaScript off, or the script still loading)
  * the photos are simply one under the other: project-slides.css, :defined.
  */
@@ -36,7 +35,6 @@ class ProjectSlides extends BaseComponent {
     click(e) {
         const action = e.target.closest('[data-action]')?.dataset.action;
         if (action) this.go(action === 'prev' ? -1 : 1);
-        else if (e.target.closest('.frame')) this.go(1);
     }
 
     // Left / right, unless a modifier makes it the browser's own shortcut (Alt+Left is "back"),
@@ -80,6 +78,11 @@ class ProjectSlides extends BaseComponent {
         if (this.state.eager || this.state.near) return;
         const { top, bottom } = this.getBoundingClientRect();
         if (top < innerHeight && bottom > 0) this.setState({ near: true });
+    }
+
+    // The full view moves the set to the photo it shows.
+    goTo(index) {
+        this.go(index - this.state.index);
     }
 
     go(step) {

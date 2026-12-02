@@ -201,22 +201,131 @@ project-slides .frame {
   touch-action: manipulation;
 }
 
-.zoom {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  background: var(--ground);
-  cursor: zoom-out;
+.pswp {
+  --pswp-bg: var(--ground);
+  --pswp-placeholder-bg: var(--ground);
+  --pswp-root-z-index: 10;
+  --pswp-preloader-color: var(--thumb);
+  --pswp-preloader-color-secondary: var(--link);
+  --pswp-error-text-color: var(--caption);
 }
 
-.zoom img {
-  display: block;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  object-fit: contain;
+.pswp__button {
+  opacity: 1;
+  color: var(--link);
+}
+
+.pswp__button:focus-visible {
+  outline: none;
+}
+
+.pswp__button:focus-visible svg {
+  outline: 2px solid var(--link);
+  outline-offset: 6px;
+}
+
+.pswp__button--arrow {
+  width: 60px;
+  height: 100px;
+}
+
+.pswp__button svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pswp__button path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.gallery-under {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none !important;
+}
+
+.pswp--zoomed-in .gallery-under {
+  visibility: hidden;
+}
+
+.gallery-under .dots {
+  margin-top: 12px;
+  width: calc(100% - 48px);
+  pointer-events: auto;
+}
+
+.gallery-caption {
+  margin: 12px 0 0;
+  color: var(--caption);
+  font-size: 14.5px;
+  line-height: 17.5px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: auto;
+}
+
+.gallery-measure {
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+}
+
+.dots {
+  display: flex;
+  justify-content: center;
+  height: 24px;
+}
+
+.dot {
+  position: relative;
+  flex: 0 1 24px;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.dot::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--thumb);
+}
+
+.dot[aria-current="true"]::before {
+  background: var(--link);
+}
+
+.dot:focus-visible {
+  outline: none;
+}
+
+.dot:focus-visible::before {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+@media (min-width: 900px) {
+  .gallery-caption {
+    font-size: 11.5px;
+    line-height: 13.5px;
+  }
 }
 
 .site-head {

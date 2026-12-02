@@ -80,8 +80,9 @@ text comes first, then the picture. Each has these fields:
 A single asterisk used as a footnote mark, right after a word in the text (`decolonial*`) or
 at the start of the footnote, is printed as an asterisk.
 
-A visitor can double-click the picture (on a phone: tap it twice) to see it as large as the
-screen allows; a click, a tap or the Esc key closes it again.
+A visitor can click the picture (on a phone: tap it) to see it as large as the window allows,
+with its caption under it; the cross at the top right, a click beside the picture or the Esc
+key closes it again.
 
 Press **Save** when you're done.
 
@@ -200,9 +201,10 @@ Photos live in **Media**, in one folder per project: `images/projects/<slug>`.
 7. Press **Save**.
 
 **How a visitor looks at the photos.** One photo shows at a time. The arrows under the
-photo (at either end of the caption), a click on the photo, or the left and right arrow keys
-go to the next one. A double click on a photo (on a phone: two quick taps) opens it as large
-as the screen allows; a click, a tap or the Esc key closes it again.
+photo (at either end of the caption) or the left and right arrow keys go to the next one. A
+click on a photo (on a phone: a tap) opens it as large as the window allows, with its caption
+under it; there the arrows, the arrow keys or a swipe go through the photos of its set, and the
+cross at the top right, a click beside the photo or the Esc key closes it again.
 
 ## Set a thumbnail
 

@@ -14,15 +14,17 @@
  *      nothing else but the tag buttons' state; back/forward restore.
  *   3. Project pages: every published project's URL answers with its page, with
  *      every photo in the HTML, one slideshow per set of photos; a set's photos
- *      show one at a time (chevrons, a click on the photo, the arrow keys, which
- *      move the set on screen and no other), and all of them with JavaScript
- *      off. A double click opens a photo to the full window (client/zoom.js),
- *      which holds a single click back for a moment, keeps the page behind an
- *      open photo still and touches nothing until a photo is opened.
+ *      show one at a time (chevrons, the arrow keys, which move the set on
+ *      screen and no other), and all of them with JavaScript off. One click
+ *      opens a photo in the full view (client/gallery.js, PhotoSwipe's core):
+ *      as large as the window allows, its dots and caption under it; it steps
+ *      through the set and the page's set follows; the page behind it stays
+ *      still; it touches nothing until a photo is opened but for the link to
+ *      its stylesheet.
  *      Two of these take a page with several sets of which a later one has
  *      photos to move through: the "next" chevron of a later set moves that
- *      set only and keeps focus in it, and a click on a photo of one set and
- *      at once on a photo of another moves both on and opens nothing. The
+ *      set only and keeps focus in it, and a click on a photo of a later set
+ *      opens the full view on that set and stepping there moves it alone. The
  *      content has had no such project since 26 Nov 2026, and may have one
  *      again any day, so both run on a made-up project page on every run, and
  *      on a project of the content as well when it has one. The made-up page
@@ -357,8 +359,92 @@ const slideSizesPx = (sizes, vw, vh) => {
     }
     return NaN;
 };
-// How long zoom.js holds a click on a photo back, to see whether a second follows (client/zoom.js, WAIT).
-const ZOOM_WAIT = 260;
+// The full view (client/gallery.js, PhotoSwipe's core): the room it keeps round the picture (the close button's 60px
+// over it and, from 900px, the arrows' 60px columns beside it; under it the dots, 12px and a 24px row, and the caption,
+// 12px and its lines, then 16px; at least 60px), the caption's widest, and what it shows, read in the page.
+const VIEW = { top: 60, side: 60, wide: 900, dots: 36, gap: 12, end: 16, caption: 560 };
+const fullView = () => {
+    const root = document.querySelector('.pswp');
+    const a = document.activeElement;
+    const item = root?.querySelector('.pswp__item[aria-hidden="false"]');
+    const img = item ? [...item.querySelectorAll('img.pswp__img')].find(i => !i.classList.contains('pswp__img--placeholder')) : null;
+    const r = (el) => (el && el.getClientRects().length ? el.getBoundingClientRect().toJSON() : null);
+    const dots = root ? [...root.querySelectorAll('.gallery-under .dot')] : [];
+    const caption = root?.querySelector('.gallery-caption:not(.gallery-measure)');
+    const set = document.querySelector('project-slides:first-of-type');
+    const button = (name) => root?.querySelector(`.pswp__button--${name}`);
+    const cs = (el) => (el ? getComputedStyle(el) : null);
+    return {
+        open: document.querySelectorAll('.pswp').length,
+        parent: root?.parentElement?.localName ?? '',
+        role: root?.getAttribute('role') ?? '',
+        modal: root?.getAttribute('aria-modal') ?? '',
+        label: root?.getAttribute('aria-label') ?? null,
+        focusIn: Boolean(root) && root.contains(a),
+        focus: a === document.body ? 'body' : (a?.className?.baseVal ?? a?.className) || a?.localName || '',
+        alt: img?.alt ?? null,
+        img: r(img),
+        loaded: Boolean(img) && img.complete && img.naturalWidth > 0,
+        file: img?.currentSrc?.split('/').pop() ?? '',
+        bg: root ? [cs(root.querySelector('.pswp__bg')).backgroundColor, cs(root.querySelector('.pswp__bg')).opacity].join(' ') : '',
+        close: button('close') ? [button('close').getAttribute('aria-label'), r(button('close')) !== null] : null,
+        zoomButton: Boolean(button('zoom')) && r(button('zoom')) !== null,
+        counter: Boolean(root?.querySelector('.pswp__counter')),
+        arrows: ['arrow--prev', 'arrow--next'].map(n => button(n)).map(b => (b ? { label: b.getAttribute('aria-label'), shown: r(b) !== null && cs(b).visibility === 'visible' && !b.disabled, stroke: cs(b.querySelector('path'))?.stroke ?? '' } : null)),
+        under: r(root?.querySelector('.gallery-under')),
+        dotsBox: r(root?.querySelector('.gallery-under .dots')),
+        dots: dots.map(d => ({ name: d.getAttribute('aria-label'), tab: d.tabIndex, current: d.getAttribute('aria-current') === 'true', box: r(d) })),
+        index: dots.length ? dots.findIndex(d => d.getAttribute('aria-current') === 'true') : (root ? 0 : -1),
+        caption: caption && !caption.hidden ? { text: caption.textContent.replace(/\s+/g, ' ').trim(), html: caption.innerHTML, box: r(caption), color: cs(caption).color, size: cs(caption).fontSize, line: cs(caption).lineHeight } : null,
+        page: set?.state?.index ?? null,
+        y: scrollY,
+        vw: document.documentElement.clientWidth,
+        vh: innerHeight,
+        selected: String(getSelection()),
+    };
+};
+// Until the full view is open and at rest: its picture loaded, and where it was for the last 6 frames (the opening, a step and
+// a zoom are animations), and PhotoSwipe's keys bound (it binds them once it has opened).
+const viewRest = (page) => page.waitForFunction(() => {
+    const item = document.querySelector('.pswp--open .pswp__item[aria-hidden="false"]');
+    const img = item && [...item.querySelectorAll('img.pswp__img')].find(i => !i.classList.contains('pswp__img--placeholder'));
+    const now = img && img.complete && img.naturalWidth > 0 && !item.querySelector('.pswp__img--placeholder') ? JSON.stringify(img.getBoundingClientRect()) + document.querySelector('.gallery-under')?.style.top : null;
+    window.__viewRest = now && now === window.__viewWas ? (window.__viewRest ?? 0) + 1 : 0;
+    window.__viewWas = now;
+    return window.__viewRest >= 6;
+}, null, { timeout: 8000, polling: 'raf' }).then(() => true, () => false);
+const viewGone = (page) => page.waitForFunction(() => !document.querySelector('.pswp'), null, { timeout: 5000 }).then(() => true, () => false);
+// What is off in the full view's picture and what is under it, or '': as large as the room allows (the side that limits it
+// on its limit, never more), in the middle of that room, the dots 12px under it and the caption 12px under them (or under
+// the picture), in the caption's type and colour, the page's own caption word for word, all inside the window.
+const viewOff = (v, want) => {
+    const off = [];
+    if (!v.img) return 'no picture';
+    const wide = v.vw >= VIEW.wide;
+    const side = wide ? VIEW.side : 0;
+    const capH = v.caption?.box?.height ?? 0;
+    const below = (want.count > 1 ? VIEW.dots : 0) + (want.caption ? VIEW.gap + capH : 0);
+    const bottom = Math.max(VIEW.top, below + VIEW.end);
+    const room = { w: v.vw - 2 * side, h: v.vh - VIEW.top - bottom };
+    const fit = Math.min(room.w / want.width, room.h / want.height);
+    const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
+    if (!near(v.img.width, want.width * fit) || !near(v.img.height, want.height * fit)) off.push(`the picture ${v.img.width.toFixed(1)} × ${v.img.height.toFixed(1)}, not ${(want.width * fit).toFixed(1)} × ${(want.height * fit).toFixed(1)} in a room of ${room.w} × ${room.h.toFixed(1)}`);
+    if (!near((v.img.left + v.img.right) / 2, v.vw / 2) || !near((v.img.top + v.img.bottom) / 2, VIEW.top + room.h / 2)) off.push(`the picture not in the middle of its room (${v.img.left.toFixed(1)}, ${v.img.top.toFixed(1)})`);
+    if (want.count > 1) {
+        if (!v.dotsBox || !near(v.dotsBox.top, v.img.bottom + VIEW.gap) || !near(v.dotsBox.height, 24)) off.push(`the dots at ${v.dotsBox?.top}, not 12px under the picture's ${v.img.bottom}`);
+        if (v.dots.length !== want.count) off.push(`${v.dots.length} dots for ${want.count} photos`);
+    } else if (v.dots.length || v.dotsBox) off.push('dots for one picture');
+    if (want.caption) {
+        const from = want.count > 1 ? (v.dotsBox?.bottom ?? NaN) : v.img.bottom;
+        if (!v.caption || v.caption.text !== want.caption) off.push(`the caption reads "${v.caption?.text}", not "${want.caption}"`);
+        else {
+            if (!near(v.caption.box.top, from + VIEW.gap)) off.push(`the caption at ${v.caption.box.top}, not 12px under ${from}`);
+            if (v.caption.box.bottom > v.vh - VIEW.end + 0.6 || v.caption.box.width > Math.min(v.vw - 48, VIEW.caption) + 0.6 || !near((v.caption.box.left + v.caption.box.right) / 2, v.vw / 2)) off.push(`the caption from ${v.caption.box.left} to ${v.caption.box.right}, down to ${v.caption.box.bottom}`);
+            if (v.caption.color !== want.color || v.caption.size !== (wide ? '11.5px' : '14.5px') || v.caption.line !== (wide ? '13.5px' : '17.5px')) off.push(`the caption ${v.caption.size} / ${v.caption.line} in ${v.caption.color}`);
+        }
+    } else if (v.caption) off.push(`a caption "${v.caption.text}" where the page has none`);
+    return off.join('; ');
+};
 
 // --- The pages of text with one picture, About (/info/) and Collaborations (the redesign of 26 Nov 2026):
 // shared/pages/sheet.html, client/sheet.css, and the header they share with the project pages (pageOf above).
@@ -813,8 +899,9 @@ const scripted = (p) => setsOf(p).some(s => s.length > 1);
 //
 // Two behaviours of a project page can only be seen on a page with several sets of which a later one
 // has photos to move through: a chevron of one set moves that set and no other, and a click on a
-// photo of one set followed at once by a click on a photo of another is two clicks, not the double
-// click that opens a photo. The content had such a project until 26 Nov 2026, when the owner made
+// photo of a later set opens the full view on that set, where stepping moves that set alone (until
+// 2 Dec 2026 the second was two quick clicks on two sets, which had to be two clicks and not the
+// double click that opened a photo). The content had such a project until 26 Nov 2026, when the owner made
 // Thesis Design Support one set of its three; Chapter Symbols, the one project with several sets
 // that is left, has 15 photos and then 1. The content is the owner's and can change again any day,
 // so the two are checked on a made-up page, on every run, and on a project of the content as well
@@ -845,8 +932,8 @@ import { routes as siteRoutes } from '../server/routes.js';
 
 // The photos in each set of the made-up page: three sets of several, then a set of one. The chevron is
 // tried on the first later set of several, which is the second: it has a set that can move before it
-// and one after it, so a chevron that also moved a neighbouring set would show. The two quick clicks
-// go to the first two sets of several, which are neighbours, for the same reason. (With 3, 1 and 3,
+// and one after it, so a chevron that also moved a neighbouring set would show. The full view is opened
+// on the second set of several, beside the first, for the same reason. (With 3, 1 and 3,
 // as it first was, the set tried was the last and its one neighbour a set of one photo, which cannot
 // move, and the two clicks went to sets that are not neighbours: a click that also moved the set
 // after its own, or the set before, passed every check.) The set of one is last, as in Chapter Symbols.
@@ -929,7 +1016,7 @@ const addressOf = (p, hash = '') => `${p === madePage ? madeBase : base}/project
         const served = await (await fetch(addressOf(madePage))).text();
         if (!rendered || served !== rendered) off.push('its server does not answer with the page as rendered');
         if (await (await fetch(`${madeBase}/client/slides.css`)).text() !== madePage.css) off.push('its server does not answer with its generated stylesheet');
-        for (const file of ['client/project.js', 'client/zoom.js', 'components/project-slides.js', 'components/project-slides.css', 'client/project.css']) {
+        for (const file of ['client/project.js', 'client/gallery.js', 'components/project-slides.js', 'components/project-slides.css', 'client/project.css']) {
             if (await (await fetch(`${madeBase}/${file}`)).text() !== readFileSync(join(dist, file), 'utf8')) off.push(`its server does not answer with ${file} as built`);
         }
     }
@@ -941,7 +1028,7 @@ const addressOf = (p, hash = '') => `${p === madePage ? madeBase : base}/project
         readFileSync(join(dist, 'index.html'), 'utf8').includes(`"row-${madePage.data.slug}"`) ? 'a row in the Index' : '',
     ].filter(Boolean);
     if (inDist.length) off.push(`dist/ has ${inDist.join(' and ')} of it`);
-    check(`3. the made-up project page with several sets (${MADE_SETS.join(' + ')} photos), on which a later set's chevron and two quick clicks on two sets are checked whatever the content holds: made by the site's data layer and templates from a content folder outside the repository, which is gone again; its photos pictures of the build; served from memory beside the files as built; nothing of it in dist/`, off.length === 0, off.join('; '));
+    check(`3. the made-up project page with several sets (${MADE_SETS.join(' + ')} photos), on which a later set's chevron and the full view of a later set are checked whatever the content holds: made by the site's data layer and templates from a content folder outside the repository, which is gone again; its photos pictures of the build; served from memory beside the files as built; nothing of it in dist/`, off.length === 0, off.join('; '));
 }
 
 // The page has come to rest: its scroll position has stopped changing (a snap, or a smooth scroll, is over).
@@ -1320,10 +1407,10 @@ try {
             if (/<div class="description">/.test(section) !== Boolean(p.content.trim())) wrong.push('description');
             if (textOf(others).trim() || /<h\d|class="(row|title)"/.test(others)) wrong.push(`the section prints more than its lines, its description, its photo links and the links to its neighbours: "${textOf(others).trim().slice(0, 40)}"`);
             if (wrong.length) infoMisses.push(`${p.data.slug}: ${wrong.join(', ')}`);
-            // A page with a photo loads client/zoom.js, which opens a photo on a double click; a page
+            // A page with a photo loads client/gallery.js, which opens a photo in the full view on a click; a page
             // without one loads no script at all. The slideshow's own scripts only where a set has a photo to move to.
             const loads = [...body.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map(m => m[1].split('/').pop());
-            const wantLoads = [...(photos(p).length ? ['zoom.js'] : []), ...(scripted(p) ? ['nunjucks.min.js', 'idiomorph.min.js', 'project.js'] : [])];
+            const wantLoads = [...(photos(p).length ? ['gallery.js'] : []), ...(scripted(p) ? ['nunjucks.min.js', 'idiomorph.min.js', 'project.js'] : [])];
             if (loads.join() !== wantLoads.join()) scriptMisses.push(`${p.data.slug}: ${loads.join(', ') || 'none'}, not ${wantLoads.join(', ') || 'none'}`);
             // The arrows: to the project before and the one after in the home page's list, none at either end.
             const at = listed.indexOf(p.data.slug);
@@ -1344,7 +1431,7 @@ try {
         check('1+3. every project page has every photo and caption in the HTML, one slideshow per set', photoMisses.length === 0, photoMisses.join(', '));
         check(`3. every project's information prints its own type, role, client and years and its details, each on a line and none for what is empty, the details in their blocks, its description if it has one, and nothing else but the links to its neighbours: not its title (${published.filter(p => detailsOf(p).length).length} project${published.filter(p => detailsOf(p).length).length === 1 ? '' : 's'} with details)`, infoMisses.length === 0, infoMisses.slice(0, 4).join('; '));
         check(`3. every project page's two words lead to the project before and the one after in the Index's order, "previous" and "next" in the HTML and each named after the project it opens, with none before the first or after the last (${listed.length} projects)`, listed.length === published.length && arrowMisses.length === 0, arrowMisses.slice(0, 4).join('; '));
-        check(`3. every project page with a photo loads client/zoom.js, a page whose sets hold a photo to move to the slideshow's scripts as well, and a page without photos no script (${published.filter(p => photos(p).length).length} pages with photos, ${published.filter(scripted).length} with a slideshow to move)`, scriptMisses.length === 0, scriptMisses.slice(0, 4).join('; '));
+        check(`3. every project page with a photo loads client/gallery.js, a page whose sets hold a photo to move to the slideshow's scripts as well, and a page without photos no script (${published.filter(p => photos(p).length).length} pages with photos, ${published.filter(scripted).length} with a slideshow to move)`, scriptMisses.length === 0, scriptMisses.slice(0, 4).join('; '));
 
         // The page template with each field emptied in turn (the content need not have such a project).
         {
@@ -1483,14 +1570,14 @@ try {
                 if (all !== said) off.push(`the page says more, or less, than its content: "${all.slice(0, 80)}…"`);
                 if (/\sstyle="/.test(body)) off.push('an inline style');
                 if (off.length) wrong.push(`/${s.name}/: ${off.join('; ')}`);
-                // What it loads: the site's stylesheet and its own, never the project pages'; client/zoom.js if it has a picture, and no other script.
+                // What it loads: the site's stylesheet and its own, never the project pages'; client/gallery.js if it has a picture, and no other script.
                 const sheets = [...body.matchAll(/<link rel="stylesheet" href="([^"]*)">/g)].map(m => m[1]);
                 const scripts = [...body.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map(m => m[1]);
-                const wantScripts = want.image ? ['/client/zoom.js'] : [];
-                if (!sheets.includes('/client/site.css') || !sheets.includes('/client/sheet.css') || sheets.includes('/client/figures.css') !== Boolean(want.image) || sheets.some(href => /project|slides/.test(href)) || scripts.join() !== wantScripts.join() || (want.image && !/<script type="module" src="\/client\/zoom\.js"><\/script>/.test(body)) || /<script(?![^>]*\ssrc=)/.test(body)) loads.push(`/${s.name}/: stylesheets ${sheets.join(', ')}; scripts ${scripts.join(', ') || 'none'}`);
+                const wantScripts = want.image ? ['/client/gallery.js'] : [];
+                if (!sheets.includes('/client/site.css') || !sheets.includes('/client/sheet.css') || sheets.includes('/client/figures.css') !== Boolean(want.image) || sheets.some(href => /project|slides/.test(href)) || scripts.join() !== wantScripts.join() || (want.image && !/<script type="module" src="\/client\/gallery\.js"><\/script>/.test(body)) || /<script(?![^>]*\ssrc=)/.test(body)) loads.push(`/${s.name}/: stylesheets ${sheets.join(', ')}; scripts ${scripts.join(', ') || 'none'}`);
             }
             check(`1+3. the About and Collaborations pages answer with their own words and no others: the tab title and the header's title (not a link), every paragraph of the text, the picture the content names with the description the content gives it and no other, the caption and the footnote where the content has them; their description for search engines is the home page's, and each names its own address as the canonical one (${sheetFronts.map(s => `/${s.name}/`).join(', ')})`, wrong.length === 0, wrong.join(' | '));
-            check('3. the About and Collaborations pages load the site\'s stylesheet and client/sheet.css, not the project pages\' stylesheets; with a picture also client/figures.css and client/zoom.js, as a module, and no other script', loads.length === 0, loads.join(' | '));
+            check('3. the About and Collaborations pages load the site\'s stylesheet and client/sheet.css, not the project pages\' stylesheets; with a picture also client/figures.css and client/gallery.js, as a module, and no other script', loads.length === 0, loads.join(' | '));
             check(`3. the picture of the About and of the Collaborations page: every file its HTML offers is in dist/, as wide as the HTML says and in the original's proportions to within half a pixel; its width and height are the original's, and client/figures.css gives its proportions by the figure's id, never an inline style (${pictured} pictures)`, files.length === 0 && rules.length === 0, [...files, ...rules].slice(0, 4).join(' | '));
             const css = readFileSync(join(dist, 'client/figures.css'), 'utf8');
             check('3. client/figures.css holds one rule for each page of text that has a picture and nothing else', css.split('\n').filter(Boolean).length === pictured && css.split('\n').filter(Boolean).every(line => /^#figure-[a-z]+\{--a:\d+(\.\d+)?\}$/.test(line)), JSON.stringify(css));
@@ -1544,7 +1631,7 @@ try {
                 const parts = { text: true, figure: true, picture: true, source: true, caption: true, note: true, zoom: true, rules: true, ...has };
                 const found = {
                     text: /<div class="text">/.test(page), figure: /<figure id="figure-x">/.test(page), picture: /<picture data-zoom>/.test(page), source: /<source\b/.test(page), caption: /<figcaption>/.test(page),
-                    note: /<div class="note">/.test(page), zoom: /<script type="module" src="\/client\/zoom\.js">/.test(page), rules: /href="\/client\/figures\.css"/.test(page),
+                    note: /<div class="note">/.test(page), zoom: /<script type="module" src="\/client\/gallery\.js">/.test(page), rules: /href="\/client\/figures\.css"/.test(page),
                 };
                 for (const [part, there] of Object.entries(parts)) if (found[part] !== there) wrong.push(`${name}: ${part} ${there ? 'missing' : 'printed'}`);
                 if (/<(div|figure|figcaption|p|picture)[^>]*>\s*<\/\1>/.test(page)) wrong.push(`${name}: an empty element`);
@@ -2918,7 +3005,7 @@ try {
                     prev: seen(shown[0]?.querySelector('.prev')),
                     next: seen(shown[0]?.querySelector('.next')),
                     focus: document.activeElement?.className ?? '',
-                    open: document.querySelectorAll('.zoom').length,
+                    open: document.querySelectorAll('.pswp').length,
                 };
             });
             const start = await look();
@@ -2930,31 +3017,20 @@ try {
             const other = muts.filter(m => !['attributes LI [class]', 'attributes IMG [loading]', 'characterData #text'].includes(m));
             check('3. the "next" chevron shows the second photo, between two chevrons, and keeps focus', second.shown === 1 && second.current === 1 && second.prev && second.next && second.focus.includes('next'), JSON.stringify(second));
             check('3. changing photo touches only the current class, the next photo\'s loading and the status line', other.length === 0, other.slice(0, 5).join('; '));
-            // A click on the photo: client/zoom.js holds it back to see whether a second follows (two open the
-            // photo), then hands it on. Timed in the page, from the click to the change of photo.
-            await page.evaluate(() => {
-                window.__took = new Promise((resolve) => {
-                    const set = document.querySelector('project-slides:first-of-type');
-                    const was = set.state.index;
-                    let clicked = 0;
-                    let seenAt = -1;
-                    document.addEventListener('click', () => {
-                        clicked = performance.now();
-                        // What shows a moment after the click: still the photo that was clicked.
-                        setTimeout(() => { seenAt = set.state.index; }, 60);
-                    }, { capture: true, once: true });
-                    const watch = new MutationObserver(() => { if (set.state.index !== was) { watch.disconnect(); resolve({ ms: performance.now() - clicked, early: seenAt, was }); } });
-                    watch.observe(set, { subtree: true, attributes: true, attributeFilter: ['class'] });
-                    setTimeout(() => { watch.disconnect(); resolve({ ms: -1, early: seenAt, was }); }, 4000);
-                });
-            });
+            // A click on the photo opens it in the full view (client/gallery.js) at once: no photo moves on, and
+            // closed, the left arrow key goes back.
+            const shownAlt = await page.evaluate(() => document.querySelector('project-slides:first-of-type .current img').alt);
             await page.click(`${top} .current .frame`);
-            const took = await page.evaluate(() => window.__took);
+            await viewRest(page);
+            const clickedOpen = await page.evaluate(fullView);
+            await page.keyboard.press('Escape');
+            await viewGone(page);
             const third = await look();
             await page.keyboard.press('ArrowLeft');
             const left = await look();
-            check(`3. a click on the photo goes on to the next, once the ${ZOOM_WAIT} ms are over in which a second click would have opened it (${Math.round(took.ms)} ms; until then the photo stays); the left arrow key goes back`,
-                took.early === took.was && took.ms >= ZOOM_WAIT - 5 && took.ms < ZOOM_WAIT + 600 && third.current === 2 && third.open === 0 && left.current === 1, `${JSON.stringify(took)}; then photo ${third.current + 1}, then ${left.current + 1}`);
+            check('3. a click on the photo opens that photo in the full view and moves the set on to no other photo; closed, the left arrow key goes back',
+                clickedOpen.open === 1 && clickedOpen.index === 1 && clickedOpen.alt === shownAlt && clickedOpen.page === 1 && third.current === 1 && third.open === 0 && left.current === 0, `${JSON.stringify({ open: clickedOpen.open, index: clickedOpen.index, alt: clickedOpen.alt, page: clickedOpen.page })}; then photo ${third.current + 1}, then ${left.current + 1}`);
+            await page.keyboard.press('ArrowRight');
             await page.focus(`${top} .current .next`);
             await page.keyboard.press('ArrowRight');
             const kept = await page.evaluate(() => document.activeElement?.closest('project-slides:first-of-type .slide.current') !== null && document.activeElement?.classList.contains('arrow'));
@@ -2962,9 +3038,12 @@ try {
             for (let i = 0; i < count + 1; i++) await page.keyboard.press('ArrowRight');
             const end = await look();
             await page.click(`${top} .current .frame`);
-            await page.waitForTimeout(ZOOM_WAIT + 250);
+            await viewRest(page);
+            const lastOpen = await page.evaluate(fullView);
+            await page.keyboard.press('Escape');
+            await viewGone(page);
             const still = await look();
-            check('3. the last photo has no "next", and a click on it stays', end.current === count - 1 && end.prev && !end.next && still.current === count - 1 && still.open === 0, JSON.stringify(end));
+            check('3. the last photo has no "next", and a click on it opens that photo in the full view; closed, the set is still on it', end.current === count - 1 && end.prev && !end.next && lastOpen.index === count - 1 && still.current === count - 1 && still.open === 0, JSON.stringify({ end, open: lastOpen.index, still: still.current }));
         }
         if (captioned) {
             const at = firstSet(captioned).findIndex(im => im.caption);
@@ -2982,188 +3061,228 @@ try {
         if (single) {
             await page.goto(`${base}/projects/${single.data.slug}/`);
             await page.waitForTimeout(150);
-            const lone = await page.evaluate(() => ({ arrows: document.querySelectorAll('project-slides .arrow').length, slides: document.querySelectorAll('project-slides .slide').length, scripts: [...document.scripts].map(s => s.src.split('/').pop()).join(), defined: Boolean(customElements.get('project-slides')) }));
-            check('3. a project with one photo has no chevrons, and no script but zoom.js: its photo is the server\'s HTML', lone.arrows === 0 && lone.slides === 1 && lone.scripts === 'zoom.js' && !lone.defined, JSON.stringify(lone));
+            const lone = await page.evaluate(() => ({ arrows: document.querySelectorAll('project-slides .arrow').length, dots: document.querySelectorAll('.dot').length, slides: document.querySelectorAll('project-slides .slide').length, scripts: [...document.scripts].map(s => s.src.split('/').pop()).join(), defined: Boolean(customElements.get('project-slides')) }));
+            check('3. a project with one photo has no chevrons and no dots, and no script but gallery.js: its photo is the server\'s HTML', lone.arrows === 0 && lone.dots === 0 && lone.slides === 1 && lone.scripts === 'gallery.js' && !lone.defined, JSON.stringify(lone));
         }
 
-        // 3. a double click opens a photo to the full window (client/zoom.js); a click, Escape, Enter or
-        // the space bar closes it; meanwhile the page behind it stays as it is.
+        // 3. the full view (client/gallery.js, PhotoSwipe's core): one click opens a photo over the page, as large as the
+        // window allows, its dots and its caption under it; it steps through the set and the page's set follows; the page
+        // behind it does not move; Escape, the close button and a click beside the picture close it; focus goes in, stays
+        // in and comes back. Read in the page, at rest (viewRest), never after a fixed time.
+        // What the page shows of a set's photos, for what the full view must show of them.
+        const pagePhotos = (page, sel = 'project-slides:first-of-type') => page.evaluate((sel) => {
+            const probe = document.createElement('i');
+            probe.style.cssText = 'position: absolute; color: var(--caption);';
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            const root = document.querySelector(sel);
+            return [...root.querySelectorAll('.frame, picture[data-zoom]')].map((f, i, all) => {
+                const img = f.querySelector('img');
+                const cap = f.closest('figure, .slide')?.querySelector('figcaption, .caption');
+                return { width: Number(img.getAttribute('width')), height: Number(img.getAttribute('height')), alt: img.alt, caption: cap ? cap.textContent.replace(/\s+/g, ' ').trim() : '', count: all.length, color };
+            });
+        }, sel);
         if (many && firstSet(many).length > 2) {
             await page.setViewportSize({ width: 1366, height: 710 });
             await page.goto(`${base}/projects/${many.data.slug}/`);
             await slidesReady(page);
-            const state = () => page.evaluate(() => {
-                const box = document.querySelector('.zoom');
-                const big = box?.querySelector('img');
-                const r = big?.getBoundingClientRect();
-                const a = document.activeElement;
-                return {
-                    index: document.querySelector('project-slides').state.index,
-                    open: document.querySelectorAll('.zoom').length,
-                    y: scrollY,
-                    focus: a === document.body ? 'body' : a.className || a.localName,
-                    role: box?.getAttribute('role') ?? '',
-                    modal: box?.getAttribute('aria-modal') ?? '',
-                    label: box?.getAttribute('aria-label') ?? '',
-                    alt: big?.alt ?? '',
-                    shown: document.querySelector('project-slides .slide.current img').alt,
-                    fills: Boolean(r) && r.left === 0 && r.top === 0 && r.width === innerWidth && r.height === innerHeight,
-                    fit: big ? getComputedStyle(big).objectFit : '',
-                    loaded: Boolean(big) && big.complete && big.naturalWidth > 0,
-                    onTop: Boolean(box) && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.zoom') === box && document.elementFromPoint(20, 20)?.closest('.zoom') === box,
-                    selected: String(getSelection()),
-                };
-            });
-            // A double click, as the mouse sends it. Two clicks that a busy machine sends more than the wait
-            // apart are two single clicks (the set moves on twice): back to the photo then, and once more.
-            const dbl = async () => {
-                for (let i = 0; i < 3; i++) {
-                    const shown = await page.evaluate(() => document.querySelector('project-slides').state.index);
-                    await page.dblclick(`${top} .current .frame`);
-                    if (await page.waitForSelector('.zoom', { timeout: 2 * ZOOM_WAIT + 400 }).then(() => true, () => false)) break;
-                    await page.evaluate(n => document.querySelector('project-slides').setState({ index: n }), shown);
-                }
-                await page.waitForFunction(() => { const img = document.querySelector('.zoom img'); return Boolean(img) && img.complete && img.naturalWidth > 0; }, null, { timeout: 5000 }).catch(() => {});
+            const want = await pagePhotos(page);
+            const count = want.length;
+            await page.click(`${top} .current .frame`);
+            await viewRest(page);
+            const opened = await page.evaluate(fullView);
+            const link = await page.evaluate(() => { const i = document.createElement('i'); i.style.color = 'var(--link)'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; });
+            const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+            check(`3. one click on a photo opens it in the full view at once, over the page and appended to <body>: the photo that was clicked, whole, as large as the window allows under the close button's ${VIEW.top}px and between the arrows' ${VIEW.side}px columns, its dots ${VIEW.gap}px under it and its caption ${VIEW.gap}px under them, in the caption's type and colour; on the page's ground colour, opaque; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
+                opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} 1` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
+            check('3. the full view is a dialog (aria-modal) named after the photo, with keyboard focus inside it; its only controls are "Close" and the arrows "Previous image" and "Next image" (none before the first photo), the site\'s chevrons in the link colour, and the dots; no zoom button, no counter',
+                opened.role === 'dialog' && opened.modal === 'true' && opened.label === want[0].alt && opened.focusIn && opened.close?.[0] === 'Close' && opened.close?.[1] && !opened.zoomButton && !opened.counter
+                && opened.arrows[0]?.label === 'Previous image' && !opened.arrows[0].shown && opened.arrows[1]?.label === 'Next image' && opened.arrows[1].shown && opened.arrows[1].stroke === link, JSON.stringify({ role: opened.role, modal: opened.modal, label: opened.label, focus: opened.focus, close: opened.close, zoom: opened.zoomButton, counter: opened.counter, arrows: opened.arrows }));
+            // The dots: one per photo, named as the page names them, one tab stop, the current one marked.
+            const dotsOff = (v, at) => {
+                const off = [];
+                if (v.dots.length !== count) off.push(`${v.dots.length} dots`);
+                v.dots.forEach((d, i) => {
+                    if (d.name !== `Image ${i + 1} of ${count}: ${want[i].alt}`) off.push(`dot ${i + 1} named "${d.name}"`);
+                    if (d.current !== (i === at) || d.tab !== (i === at ? 0 : -1)) off.push(`dot ${i + 1} ${d.current ? 'current' : 'not current'}, tabindex ${d.tab}`);
+                });
+                return off.join('; ');
             };
-            await dbl();
-            await page.waitForTimeout(ZOOM_WAIT + 150);
-            const opened = await state();
-            check('3. a double click on a photo opens it to the full window: whole, over everything, the photo that was clicked; the set does not move on and nothing is selected',
-                opened.open === 1 && opened.index === 0 && opened.fills && opened.fit === 'contain' && opened.loaded && opened.onTop && opened.selected === '', JSON.stringify(opened));
-            check('3. the open photo is a dialog named after the photo, and has keyboard focus', opened.role === 'dialog' && opened.modal === 'true' && opened.label !== '' && opened.label === opened.shown && opened.alt === opened.shown && opened.focus === 'zoom', JSON.stringify(opened));
-            await page.keyboard.press('ArrowRight');
-            await page.keyboard.press('PageDown');
-            await page.keyboard.press('Tab');
-            await page.mouse.wheel(0, 500);
+            const steps = [];
+            const step = async (how, act, at) => {
+                await act();
+                await viewRest(page);
+                const v = await page.evaluate(fullView);
+                const off = [viewOff(v, want[at]), dotsOff(v, at)].filter(Boolean).join('; ');
+                if (v.open !== 1 || v.index !== at || v.alt !== want[at].alt || v.label !== want[at].alt || v.page !== at || off) steps.push(`${how}: photo ${v.index + 1} (the page's set on ${v.page + 1}), not ${at + 1}${off ? `; ${off}` : ''}`);
+                return v;
+            };
+            await step('the right arrow key', () => page.keyboard.press('ArrowRight'), 1);
+            await step('the "Next image" arrow', () => page.click('.pswp__button--arrow--next'), 2);
+            await step('the "Previous image" arrow', () => page.click('.pswp__button--arrow--prev'), 1);
+            await step('the left arrow key', () => page.keyboard.press('ArrowLeft'), 0);
+            await step(`a click on dot ${count}`, () => page.click(`.gallery-under .dot:nth-child(${count})`), count - 1);
+            await step('a click on dot 3', () => page.click('.gallery-under .dot:nth-child(3)'), 2);
+            const firstOff = dotsOff(opened, 0);
+            check(`3. the full view steps through the set, and the page's set follows: the arrow keys, its arrows and a click on a dot each show that photo, as large as fits, with its own caption, dots and name (${count} photos)`, steps.length === 0 && firstOff === '', [firstOff, ...steps].filter(Boolean).join(' | '));
+            // The dots from the keyboard: Tab reaches the current one, the arrow keys move along them and the set with them,
+            // Home and End go to the first and the last; focus stays on the current dot.
+            const keyed = [];
+            await page.evaluate(() => document.querySelector('.gallery-under .dot[aria-current="true"]').focus());
+            const onDot = async (key, at) => {
+                await page.keyboard.press(key);
+                await viewRest(page);
+                const v = await page.evaluate(fullView);
+                const focused = await page.evaluate(() => document.activeElement?.matches('.gallery-under .dot[aria-current="true"]') ?? false);
+                if (v.index !== at || v.page !== at || !focused || dotsOff(v, at)) keyed.push(`${key}: photo ${v.index + 1}, the page's set on ${v.page + 1}, focus ${focused ? 'on the current dot' : `on ${v.focus}`}, not ${at + 1}`);
+            };
+            await onDot('ArrowRight', 3);
+            await onDot('ArrowLeft', 2);
+            await onDot('End', count - 1);
+            await onDot('Home', 0);
+            const tabs = [];
+            for (let i = 0; i < 8; i++) {
+                await page.keyboard.press('Tab');
+                tabs.push(await page.evaluate(() => (document.activeElement?.closest('.pswp') ? (document.activeElement.matches('.dot') ? 'dot' : document.activeElement.getAttribute('aria-label') || document.activeElement.className) : `outside: ${document.activeElement?.localName}`)));
+            }
+            const stops = tabs.filter(t => t === 'dot').length;
+            check('3. the full view\'s dots from the keyboard: the right and left arrow keys move along them and the set with them, End and Home go to the last and the first photo, focus stays on the current dot; the dots are one tab stop, and Tab stays in the full view',
+                keyed.length === 0 && tabs.every(t => !t.startsWith('outside')) && stops >= 1 && stops <= Math.ceil(tabs.length / 2), `${keyed.join(' | ')} Tab: ${tabs.join(', ')}`);
+            // The page behind does not move.
+            const before = await page.evaluate(fullView);
+            await page.evaluate(() => document.querySelector('.pswp').focus());
+            for (const key of ['PageDown', 'End', 'Space', 'ArrowDown', 'PageUp', 'Home', 'ArrowUp']) await page.keyboard.press(key);
+            await page.mouse.move(683, 300);
+            await page.mouse.wheel(0, 600);
             await rest(page);
-            const behind = await state();
-            check('3. while a photo is open the arrow keys, Page Down, Tab and the wheel leave the page behind it as it is: the same photo, the same place, focus on the open photo', behind.open === 1 && behind.index === opened.index && behind.y === opened.y && behind.focus === 'zoom', JSON.stringify(behind));
+            const behind = await page.evaluate(fullView);
+            check('3. while the full view is open, Page Down, Page Up, Home, End, the space bar, the up and down arrows and the wheel leave the page behind it as it is: the same place, the same photo, the full view open on it',
+                behind.open === 1 && behind.y === before.y && behind.page === before.page && behind.index === before.index && behind.focusIn, JSON.stringify({ y: [before.y, behind.y], page: [before.page, behind.page], index: [before.index, behind.index], focus: behind.focus }));
+            // Every way to close it: Escape, the close button, a click beside the picture. Each time on photo 3, which the
+            // page's set is then on; the page where it was; Tab goes on from that photo, not from the top of the page.
             const closes = [];
-            for (const how of ['Escape', 'Enter', ' ', 'click']) {
-                if (!(await state()).open) await dbl();
-                if (how === 'click') await page.mouse.click(683, 355);
-                else await page.keyboard.press(how);
-                await page.waitForTimeout(ZOOM_WAIT + 150);
-                const after = await state();
-                if (after.open !== 0 || after.index !== opened.index || after.y !== opened.y) closes.push(`${how === ' ' ? 'the space bar' : how}: ${JSON.stringify({ open: after.open, index: after.index, y: after.y })}`);
+            for (const how of ['Escape', 'the close button', 'a click beside the picture']) {
+                if (!(await page.evaluate(fullView)).open) { await page.click(`${top} .current .frame`); await viewRest(page); }
+                await page.click('.gallery-under .dot:nth-child(3)');
+                await viewRest(page);
+                const was = await page.evaluate(fullView);
+                if (how === 'Escape') await page.keyboard.press('Escape');
+                else if (how === 'the close button') await page.click('.pswp__button--close');
+                else await page.mouse.click(Math.max(5, was.img.left / 2), was.img.top + was.img.height / 2);
+                const gone = await viewGone(page);
+                const after = await page.evaluate(fullView);
+                const shown = await page.evaluate(() => [...document.querySelectorAll('project-slides:first-of-type .slide')].findIndex(s => s.getClientRects().length));
+                await page.keyboard.press('Tab');
+                const tabbed = await page.evaluate(() => (document.activeElement?.closest('project-slides:first-of-type .slide.current') ? 'that photo\'s chevron' : document.activeElement?.closest('.project-head') ? 'the header' : document.activeElement?.localName));
+                if (!gone || after.page !== 2 || shown !== 2 || after.y !== was.y || tabbed !== 'that photo\'s chevron') closes.push(`${how}: ${gone ? 'closed' : 'still open'}, the set on photo ${after.page + 1} (${shown + 1} shown), at ${after.y}, Tab to ${tabbed}`);
+                await page.keyboard.press('Shift+Tab');
             }
-            check('3. Escape, Enter, the space bar and a click each close the open photo, and the page behind is as it was: the same photo, the same place', closes.length === 0, closes.join('; '));
-            // A double click on an open photo (as a double tap enlarges and a double tap goes back): its first click closes the
-            // photo, and its second lands on the page that was behind it: on the photo, or on a link where the pointer is over
-            // one (the header's "back"). That second click is not for the page: the set stays on its photo, no link is followed.
-            // Sent as the mouse sends it. Two clicks that a busy machine sends more than the wait apart are a click that closes
-            // and a click of its own, which rightly moves the set on or follows the link: such a try does not count and is made
-            // again (the time between the two is read in the page; a page that was left cannot say, and is tried again too).
-            {
-                const here = `/projects/${many.data.slug}/`;
-                const twice = async (target) => {
-                    let last = 'not tried';
-                    for (let i = 0; i < 4; i++) {
-                        if (new URL(page.url()).pathname !== here) { await page.goto(base + here); await slidesReady(page); }
-                        if (!(await state()).open) await dbl();
-                        const was = await state();
-                        const spot = await page.evaluate((sel) => {
-                            window.__clicks = [];
-                            if (!window.__timing) { window.__timing = true; document.addEventListener('click', () => window.__clicks.push(performance.now()), true); }
-                            const r = document.querySelector(sel).getBoundingClientRect();
-                            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-                        }, target);
-                        await page.mouse.dblclick(spot.x, spot.y);
-                        await page.waitForTimeout(ZOOM_WAIT + 250);
-                        const left = new URL(page.url()).pathname !== here;
-                        const after = left ? null : await state();
-                        const gap = left ? NaN : await page.evaluate(() => (window.__clicks.length >= 2 ? window.__clicks[1] - window.__clicks[0] : NaN));
-                        last = left ? `the page was left for ${new URL(page.url()).pathname}` : `${after.open} open, photo ${after.index + 1} after photo ${was.index + 1}, the clicks ${Math.round(gap)} ms apart`;
-                        if (!left && gap < ZOOM_WAIT - 20) return { ok: was.open === 1 && after.open === 0 && after.index === was.index && after.y === was.y, last };
-                    }
-                    return { ok: false, last };
-                };
-                // Over the photo last: the page is then as the checks after this one expect it, the pointer on the photo that was open.
-                const onLink = await twice('.project-head .back a');
-                const onPhoto = await twice(`${top} .current .frame`);
-                check('3. a double click on an open photo closes it and does nothing more: the click that follows the closing one lands on the page behind, and moves no photo on and follows no link (tried over the photo, and where the header\'s "back" is behind the open photo)',
-                    onPhoto.ok && onLink.ok, `over the photo: ${onPhoto.last}; over "back": ${onLink.last}`);
-                // As the checks after this one expect the page: this project's, its first photo, a photo just closed by a click.
-                // (It is that already unless the check above failed.)
-                if (!onPhoto.ok || !onLink.ok) {
-                    await page.goto(base + here);
-                    await slidesReady(page);
-                    await dbl();
-                    await page.mouse.click(683, 355);
-                    await page.waitForTimeout(ZOOM_WAIT + 150);
-                    await page.evaluate(() => document.querySelector('project-slides').setState({ index: 0 }));
-                }
-            }
-            await page.keyboard.press('ArrowRight');
-            const moved = await state();
-            await page.keyboard.press('Tab');
-            const tabbed = await page.evaluate(() => (document.activeElement?.closest('project-slides:first-of-type .slide.current') !== null && document.activeElement.classList.contains('arrow') ? 'a chevron of that set' : document.activeElement?.closest('.project-head') ? 'the header' : document.activeElement?.className || document.activeElement?.localName));
-            check('3. after a photo was open the arrow keys move the photos again, and Tab goes on from the photo that was open, not from the top of the page', moved.index === opened.index + 1 && moved.open === 0 && tabbed === 'a chevron of that set', `photo ${moved.index + 1}; Tab reaches ${tabbed}`);
-            // Opened by two clicks from a script: a press of the mouse would itself take focus from the chevron.
+            check('3. Escape, the close button and a click beside the picture each close the full view into the photo it showed: the page\'s set is on that photo, the page where it was, and Tab goes on from that photo, not from the top of the page', closes.length === 0, closes.join(' | '));
+            // What had keyboard focus when the full view opened has it again when it closes. Opened by a click from a script:
+            // a press of the mouse would itself take focus from the chevron.
             await page.focus(`${top} .current .next`);
-            await page.evaluate(() => { const frame = document.querySelector('project-slides:first-of-type .current .frame'); frame.click(); frame.click(); });
-            await page.waitForSelector('.zoom', { timeout: 5000 }).catch(() => {});
-            const taken = await state();
+            await page.evaluate(() => document.querySelector('project-slides:first-of-type .current .frame').click());
+            await viewRest(page);
+            const taken = await page.evaluate(fullView);
             await page.keyboard.press('Escape');
+            await viewGone(page);
             const given = await page.evaluate(() => document.activeElement?.matches('project-slides:first-of-type .slide.current .next') ?? false);
-            const after = await state();
-            check('3. what had keyboard focus when a photo was opened has it again when the photo closes', taken.open === 1 && taken.focus === 'zoom' && given && after.open === 0 && after.index === taken.index, `${taken.focus}, then ${given ? 'the chevron again' : after.focus}`);
+            check('3. what had keyboard focus when the full view opened has it again when it closes', taken.open === 1 && taken.focusIn && given, `${taken.focus}, then ${given ? 'the chevron again' : await page.evaluate(() => document.activeElement?.localName)}`);
         }
-        // A click on a photo of one set and at once on a photo of another: both were single clicks. zoom.js holds
-        // the first back to see whether a second follows on the same photo; one on another photo is no such
-        // second, so the first is handed on at once and the second after the wait, and no photo opens. It takes a
-        // page with two sets of several photos: the made-up one (madePage), on every run, and a project of the
-        // content as well when it has one. Both clicks are sent in one go, and the page is read once it has had
-        // both: zoom.js stops a click on a photo before the page hears it and hands it on as a click of its own, so
-        // the clicks on photos that come up to the document are counted, and the second of them is the moment (read
-        // sooner, when both sets have moved, a page on which the first click moved both sets and the second moved
-        // them again would pass). A photo that opens ends the wait as well; so do 5s, after which the page is
-        // read as it then is.
+        // A click on a photo of a later set opens the full view on that set: its photos, from that photo, and stepping moves
+        // that set and no other. It takes a page with two sets of several photos: the made-up one (madePage), on every run,
+        // and a project of the content as well when it has one.
         {
-            const quick = async (p) => {
+            const later = async (p) => {
                 const counts = setsOf(p).map(set => set.length);
                 const pair = counts.map((n, i) => (n > 1 ? i : -1)).filter(i => i >= 0).slice(0, 2);
                 await page.goto(addressOf(p));
                 await slidesReady(page);
                 const there = await page.evaluate(() => document.querySelectorAll('project-slides').length);
                 if (there !== counts.length || pair.length < 2) return { pair, ok: false, said: `${p.data.slug}: ${there} slideshows on the page, ${counts.join(' + ') || 'no'} photos wanted` };
-                await page.evaluate(([a, b]) => {
-                    window.__heard = 0;
-                    document.addEventListener('click', (e) => { if (e.target.closest?.('project-slides .frame')) window.__heard++; });
-                    const sets = document.querySelectorAll('project-slides');
-                    sets[a].querySelector('.current .frame').click();
-                    sets[b].querySelector('.current .frame').click();
-                }, pair);
-                await page.waitForFunction(() => window.__heard >= 2 || Boolean(document.querySelector('.zoom')), null, { timeout: 5000 }).catch(() => {});
-                const both = await page.evaluate(() => ({ at: [...document.querySelectorAll('project-slides')].map(el => el.state.index).join(), open: document.querySelectorAll('.zoom').length, heard: window.__heard }));
-                return { pair, ok: both.at === counts.map((_, i) => (pair.includes(i) ? 1 : 0)).join() && both.open === 0, said: `${p.data.slug}: the sets at ${both.at}, ${both.open} open, ${both.heard} of the 2 clicks handed on to the page` };
+                const [, b] = pair;
+                const alts = await page.evaluate((b) => [...document.querySelectorAll('project-slides')[b].querySelectorAll('img')].map(i => i.alt), b);
+                await page.evaluate((b) => { const set = document.querySelectorAll('project-slides')[b]; set.scrollIntoView({ block: 'center', behavior: 'instant' }); }, b);
+                await rest(page);
+                await page.click(`project-slides:nth-of-type(${b + 1}) .current .frame`);
+                await viewRest(page);
+                const opened = await page.evaluate(fullView);
+                await page.keyboard.press('ArrowRight');
+                await viewRest(page);
+                const moved = await page.evaluate(fullView);
+                await page.keyboard.press('Escape');
+                await viewGone(page);
+                const at = await page.evaluate(() => [...document.querySelectorAll('project-slides')].map(el => el.state.index).join());
+                const wantAt = counts.map((_, i) => (i === b ? 1 : 0)).join();
+                return { pair, ok: opened.dots.length === counts[b] && opened.alt === alts[0] && moved.alt === alts[1] && at === wantAt, said: `${p.data.slug}: set ${b + 1} opened with ${opened.dots.length} dots on "${opened.alt}", then "${moved.alt}"; the sets at ${at}, not ${wantAt}` };
             };
             await page.setViewportSize({ width: 1366, height: 710 });
             const own = published.find(p => setsOf(p).filter(set => set.length > 1).length > 1);
-            const tried = madePage.error ? [{ pair: [], ok: false, said: `the made-up page could not be made: ${madePage.error}` }] : [await quick(madePage)];
-            if (own) tried.push(await quick(own));
-            const sets = (t) => `sets ${t.pair.map(i => i + 1).join(' and ')}`;
-            check(`3. a click on a photo of one set and at once on a photo of another moves both sets on, and opens nothing (${sets(tried[0])} of the made-up page, ${MADE_SETS.join(' + ')} photos; ${own ? `${sets(tried[1])} of ${own.data.slug}, ${setsOf(own).map(set => set.length).join(' + ')}` : 'no project in content has two sets of several photos'})`,
+            const tried = madePage.error ? [{ pair: [], ok: false, said: `the made-up page could not be made: ${madePage.error}` }] : [await later(madePage)];
+            if (own) tried.push(await later(own));
+            check(`3. a click on a photo of a later set opens the full view on that set, from that photo, and stepping there moves that set and no other (the made-up page, ${MADE_SETS.join(' + ')} photos${own ? `; ${own.data.slug}` : '; no project in content has two sets of several photos'})`,
                 tried.every(t => t.ok), tried.map(t => t.said).join('; '));
+        }
+        // A picture is shown larger than its file where the window has the room (the owner, 2 Dec 2026: "it's ok to go
+        // bigger than native image size"): the photo whose original is the narrowest, at 1920 × 1080, fills its room like
+        // any other; and a click on it zooms further, past its file's pixels.
+        {
+            const manifest = JSON.parse(readFileSync(join(dist, 'images/manifest.json'), 'utf8')).entries;
+            const picOf = (p, im) => { let v = String(im.image).trim().replace(/^\/?images\//, ''); if (!v.includes('/')) v = `projects/${p.data.slug}/${v}`; return manifest[v] ?? null; };
+            const small = [...published].flatMap(p => photos(p).map(im => ({ p, im, pic: picOf(p, im) }))).filter(x => x.pic?.width).sort((x, y) => x.pic.width - y.pic.width)[0];
+            if (small) {
+                await page.setViewportSize({ width: 1920, height: 1080 });
+                await page.goto(`${base}/projects/${small.p.data.slug}/`);
+                await slidesReady(page);
+                const [n, i] = await page.evaluate((w) => {
+                    const sets = [...document.querySelectorAll('project-slides')];
+                    for (let n = 0; n < sets.length; n++) {
+                        const i = [...sets[n].querySelectorAll('img')].findIndex(img => Number(img.getAttribute('width')) === w);
+                        if (i >= 0) return [n, i];
+                    }
+                    return [0, 0];
+                }, small.pic.width);
+                const want = await pagePhotos(page, `project-slides:nth-of-type(${n + 1})`);
+                await page.evaluate(([n, i]) => { const set = document.querySelectorAll('project-slides')[n]; set.goTo?.(i); set.scrollIntoView({ block: 'start', behavior: 'instant' }); }, [n, i]);
+                await rest(page);
+                await page.click(`project-slides:nth-of-type(${n + 1}) .current .frame`);
+                await viewRest(page);
+                const v = await page.evaluate(fullView);
+                const off = viewOff(v, want[i]);
+                await page.mouse.click(v.img.left + v.img.width / 2, v.img.top + v.img.height / 2);
+                await page.waitForFunction((w) => { const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); return img && img.getBoundingClientRect().width > w * 1.5; }, v.img.width, { timeout: 5000 }).catch(() => {});
+                await page.waitForTimeout(400);
+                const zoomed = await page.evaluate(() => [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop()?.getBoundingClientRect().width ?? 0);
+                await page.keyboard.press('Escape');
+                await viewGone(page);
+                check(`3. a picture whose file is smaller than its room fills the room in the full view all the same, and a click zooms further, past its file's pixels (${small.p.data.slug}, an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080, then ${Math.round(zoomed)}px)`,
+                    off === '' && v.img.width > small.pic.width + 1 && zoomed > v.img.width * 1.5 && zoomed > small.pic.width * 1.5, off);
+            }
         }
         if (single) {
             await page.setViewportSize({ width: 1366, height: 710 });
             await page.goto(`${base}/projects/${single.data.slug}/`);
             await page.waitForTimeout(250);
             const loaded = await asSent();
+            const want = await pagePhotos(page);
+            await page.hover('project-slides .frame');
             await page.click('project-slides .frame');
-            await page.waitForTimeout(ZOOM_WAIT + 250);
-            const clicked = await asSent();
-            for (let i = 0; i < 3; i++) {
-                await page.dblclick('project-slides .frame');
-                if (await page.waitForSelector('.zoom', { timeout: 2 * ZOOM_WAIT + 400 }).then(() => true, () => false)) break;
-            }
-            const opened = await page.evaluate(() => ({ open: document.querySelectorAll('.zoom').length, label: document.querySelector('.zoom')?.getAttribute('aria-label') ?? '', alt: document.querySelector('project-slides img').alt }));
-            await page.mouse.click(683, 355);
-            await page.waitForTimeout(150);
-            const closed = await asSent();
-            check('3. zoom.js touches nothing until a photo is opened, and leaves nothing behind: on a page with one photo the document is the server\'s HTML after loading, after a click on the photo, and again after the photo was opened by a double click and closed by a click',
-                loaded && clicked && opened.open === 1 && opened.label === opened.alt && closed, JSON.stringify({ loaded, clicked, opened, closed }));
+            await viewRest(page);
+            const opened = await page.evaluate(fullView);
+            await page.keyboard.press('Escape');
+            await viewGone(page);
+            // What stays: the one <link> to PhotoSwipe's stylesheet, put in front of the site's own; nothing else.
+            const closed = await page.evaluate(async () => {
+                const sent = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), 'text/html');
+                const link = document.head.querySelector('link[href="/lib/vendor/photoswipe.css"]');
+                const next = link?.nextElementSibling?.getAttribute('href');
+                link?.remove();
+                const same = sent.body.innerHTML === document.body.innerHTML && sent.head.innerHTML === document.head.innerHTML;
+                return { link: Boolean(link), next, same };
+            });
+            check('3. client/gallery.js touches nothing until a photo is opened, and leaves nothing behind but the link to PhotoSwipe\'s stylesheet in front of the site\'s own: on a page with one photo the document is the server\'s HTML after loading, and again after the photo was opened (with no dots and no arrows) and closed',
+                loaded && opened.open === 1 && opened.label === want[0].alt && opened.dots.length === 0 && opened.arrows.every(a => !a?.shown) && viewOff(opened, want[0]) === '' && closed.link && closed.next === '/client/site.css' && closed.same, JSON.stringify({ loaded, open: opened.open, label: opened.label, off: viewOff(opened, want[0]), closed }));
         }
 
         // 3. the page's two layouts. Helpers for both.
@@ -3563,7 +3682,7 @@ try {
             // it shows; and each set's first photo, with the row under it, as the design has it for every photo of every
             // project (offDesign, overlapping), which takes the site's stylesheets, the proportions its generated rules
             // give and the words "previous" and "next" on the page. The two checks that need such a page whatever the
-            // content holds stand on this one: the chevron of a later set, after this, and the two quick clicks, above.
+            // content holds stand on this one: the chevron of a later set, after this, and the full view of a later set, above.
             if (madePage.error) check('3. in the browser the made-up page with several sets is a project page like any other', false, `it could not be made: ${madePage.error}`);
             else {
                 const start = await open(madePage);
@@ -4572,60 +4691,58 @@ try {
                 check(`3. the picture's sizes attribute on the About and Collaborations pages gives the width it is shown at, to the pixel, in both layouts, the same on its <source> (${tally.pictures} measured)`, promised.length === 0, promised.slice(0, 4).join(' | '));
                 check('3. on the About and Collaborations pages the browser takes the smallest file that is at least as wide as the picture (so it reads their sizes attribute as written), at every window size above', taken.length === 0, taken.slice(0, 4).join(' | '));
 
-                // Nothing touches the document when a page loads, nor when its picture is clicked once: a single click
-                // does nothing here. A double click opens the picture to the full window; Escape closes it and leaves nothing behind.
+                // Nothing touches the document when a page loads. One click on its picture opens it in the full view
+                // (client/gallery.js); Escape closes it and leaves nothing behind but the link to PhotoSwipe's stylesheet.
                 {
                     const changed = [];
                     const opened = [];
                     const named = [];
                     for (const s of sheetFronts.filter(f => sheetWants(f).image)) {
-                        const m = await go(s, 1366, 710);
-                        await sheetPage.waitForTimeout(250);
-                        const onLoad = await sheetPage.evaluate(() => window.__changed());
-                        const scripts = await sheetPage.evaluate(() => [...document.scripts].map(sc => sc.src.split('/').pop()).join());
-                        await sheetPage.click('main.sheet picture');
-                        await sheetPage.waitForTimeout(ZOOM_WAIT + 250);
-                        const once = await sheetPage.evaluate(() => ({ changes: window.__changed(), open: document.querySelectorAll('.zoom').length, y: scrollY, path: location.pathname + location.search + location.hash }));
-                        if (onLoad.length || once.changes.length || once.open || once.y !== 0 || once.path !== `/${s.name}/` || scripts !== 'zoom.js') changed.push(`/${s.name}/: ${onLoad.length} changes on load (${onLoad.slice(0, 3).join(', ')}), ${once.changes.length} after one click, ${once.open} open, at ${once.y}, ${once.path}; scripts ${scripts}`);
-                        if (m.picture.cursor !== 'zoom-in') changed.push(`/${s.name}/: the cursor over the picture is ${m.picture.cursor}`);
-                        // A double click, as the mouse sends it; two clicks that a busy machine sends more than the wait apart are two single clicks, and it is tried again.
-                        for (let i = 0; i < 3; i++) {
-                            await sheetPage.dblclick('main.sheet picture');
-                            if (await sheetPage.waitForSelector('.zoom', { timeout: 2 * ZOOM_WAIT + 400 }).then(() => true, () => false)) break;
+                        for (const [width, height] of [[1366, 710], [390, 844]]) {
+                            const m = await go(s, width, height);
+                            await sheetPage.waitForTimeout(250);
+                            const onLoad = await sheetPage.evaluate(() => window.__changed());
+                            const scripts = await sheetPage.evaluate(() => [...document.scripts].map(sc => sc.src.split('/').pop()).join());
+                            if (onLoad.length || scripts !== 'gallery.js') changed.push(`/${s.name}/ at ${width}: ${onLoad.length} changes on load (${onLoad.slice(0, 3).join(', ')}); scripts ${scripts}`);
+                            if (width === 1366 && m.picture.cursor !== 'zoom-in') changed.push(`/${s.name}/: the cursor over the picture is ${m.picture.cursor}`);
+                            const y0 = await sheetPage.evaluate(() => { document.querySelector('main.sheet picture').scrollIntoView({ block: 'center', behavior: 'instant' }); return scrollY; });
+                            const want = await sheetPage.evaluate(() => {
+                                const probe = document.createElement('i');
+                                probe.style.cssText = 'position: absolute; color: var(--caption);';
+                                document.body.append(probe);
+                                const color = getComputedStyle(probe).color;
+                                probe.remove();
+                                const img = document.querySelector('main.sheet img');
+                                return { width: Number(img.getAttribute('width')), height: Number(img.getAttribute('height')), alt: img.alt, caption: document.querySelector('main.sheet figcaption')?.textContent.replace(/\s+/g, ' ').trim() ?? '', count: 1, color };
+                            });
+                            await sheetPage.click('main.sheet picture');
+                            await viewRest(sheetPage);
+                            const z = await sheetPage.evaluate(fullView);
+                            await sheetPage.keyboard.press('ArrowDown');
+                            await sheetPage.keyboard.press('PageDown');
+                            await sheetPage.keyboard.press('Tab');
+                            await sheetPage.mouse.wheel(0, 400);
+                            await rest(sheetPage);
+                            const behind = await sheetPage.evaluate(fullView);
+                            await sheetPage.keyboard.press('Escape');
+                            const gone = await viewGone(sheetPage);
+                            await sheetPage.evaluate(() => window.__changed());
+                            const after = await sheetPage.evaluate(async () => {
+                                const sent = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), 'text/html');
+                                const link = document.head.querySelector('link[href="/lib/vendor/photoswipe.css"]');
+                                link?.remove();
+                                return { link: Boolean(link), asSent: sent.body.innerHTML === document.body.innerHTML && sent.head.innerHTML === document.head.innerHTML, y: scrollY };
+                            });
+                            // The dialog is named in the owner's words: the picture's description, or else its caption (as the page
+                            // prints it, which the checks of the page's words hold to the content). A picture with neither has no
+                            // name: client/gallery.js makes none up (until 26 Nov 2026 the draft of zoom.js said "Image", a word nobody gave).
+                            if (width === 1366) named.push(want.alt ? 'its description' : want.caption ? 'its caption' : 'nothing');
+                            const off = viewOff(z, want);
+                            if (z.open !== 1 || z.parent !== 'body' || z.role !== 'dialog' || z.modal !== 'true' || z.label !== (want.alt || want.caption || null) || z.alt !== want.alt || off || !z.loaded || !z.focusIn || z.dots.length || z.arrows.some(x => x?.shown) || behind.y !== y0 || !behind.focusIn || behind.open !== 1 || !gone || !after.link || !after.asSent || after.y !== y0) opened.push(`/${s.name}/ at ${width}: ${off} ${JSON.stringify({ open: z.open, role: z.role, modal: z.modal, label: z.label, focus: z.focus, dots: z.dots.length, behind: [behind.y, behind.focusIn], y0, gone, after })}`);
                         }
-                        await sheetPage.waitForFunction(() => { const img = document.querySelector('.zoom img'); return Boolean(img) && img.complete && img.naturalWidth > 0; }, null, { timeout: 5000 }).catch(() => {});
-                        const z = await sheetPage.evaluate(() => {
-                            const box = document.querySelector('.zoom');
-                            const big = box?.querySelector('img');
-                            const r = big?.getBoundingClientRect();
-                            const shown = document.querySelector('main.sheet img');
-                            return {
-                                open: document.querySelectorAll('.zoom').length, role: box?.getAttribute('role') ?? '', modal: box?.getAttribute('aria-modal') ?? '', label: box?.getAttribute('aria-label') ?? null, alt: big?.getAttribute('alt'), shown: shown.getAttribute('alt'),
-                                caption: document.querySelector('main.sheet figcaption')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
-                                fills: Boolean(r) && r.left === 0 && r.top === 0 && r.width === innerWidth && r.height === innerHeight, fit: big ? getComputedStyle(big).objectFit : '', loaded: Boolean(big) && big.complete && big.naturalWidth > 0,
-                                same: Boolean(big) && Math.abs(big.naturalWidth / big.naturalHeight - shown.naturalWidth / shown.naturalHeight) < 0.01, onTop: Boolean(box) && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.zoom') === box && document.elementFromPoint(20, 20)?.closest('.zoom') === box,
-                                focus: document.activeElement === box, selected: String(getSelection()), parent: box?.parentElement?.localName ?? '',
-                            };
-                        });
-                        await sheetPage.keyboard.press('ArrowDown');
-                        await sheetPage.keyboard.press('Tab');
-                        const behind = await sheetPage.evaluate(() => ({ y: scrollY, focus: document.activeElement?.classList.contains('zoom') ?? false }));
-                        await sheetPage.keyboard.press('Escape');
-                        await sheetPage.waitForFunction(() => !document.querySelector('.zoom') && !document.fullscreenElement, null, { timeout: 5000 }).catch(() => {});
-                        await sheetPage.waitForTimeout(150);
-                        await sheetPage.evaluate(() => window.__changed());
-                        const after = await sheetPage.evaluate(async () => {
-                            const sent = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), 'text/html');
-                            return { open: document.querySelectorAll('.zoom').length, asSent: sent.body.innerHTML === document.body.innerHTML && sent.head.innerHTML === document.head.innerHTML, y: scrollY };
-                        });
-                        // The dialog is named in the owner's words: the picture's description, or else the caption under it (as the page
-                        // prints it, which the checks of the page's words hold to the content). A picture with neither has no name:
-                        // client/zoom.js makes none up (until 26 Nov 2026 it said "Image", a word nobody gave).
-                        named.push(z.shown ? 'its description' : z.caption ? 'its caption' : 'nothing');
-                        if (z.open !== 1 || z.role !== 'dialog' || z.modal !== 'true' || z.label !== (z.shown || z.caption || null) || z.alt !== z.shown || !z.fills || z.fit !== 'contain' || !z.loaded || !z.same || !z.onTop || !z.focus || z.selected !== '' || z.parent !== 'body' || behind.y !== 0 || !behind.focus || after.open !== 0 || !after.asSent || after.y !== 0) opened.push(`/${s.name}/: ${JSON.stringify({ ...z, behind, after })}`);
                     }
-                    check('3. nothing changes the document of the About or the Collaborations page when it loads (watched from the end of parsing, before its one script, client/zoom.js, runs), and a single click on the picture does nothing: no change, nothing opened, the page where it was; the cursor over the picture says it can be enlarged', changed.length === 0, changed.join(' | '));
-                    check(`3. a double click on the picture of the About or the Collaborations page opens it to the full window: whole, over everything, a dialog with keyboard focus, named by the picture\'s description, by its caption where none is written, and not named where there is neither: no word but the owner\'s (today by ${named.join(' and ')}); the keys do not move the page behind it; Escape closes it, and the document is the server\'s HTML again`, opened.length === 0 && sheetFronts.some(f => sheetWants(f).image), opened.join(' | ').slice(0, 900));
+                    check('3. nothing changes the document of the About or the Collaborations page when it loads (watched from the end of parsing, before its one script, client/gallery.js, runs); the cursor over the picture says it can be enlarged', changed.length === 0, changed.join(' | '));
+                    check(`3. one click on the picture of the About or the Collaborations page opens it in the full view (1366 × 710 and 390 × 844): as large as the window allows, its caption under it, no dots and no arrows; a dialog with keyboard focus, named by the picture\'s description, by its caption where none is written, and not named where there is neither: no word but the owner\'s (today by ${named.join(' and ')}); the keys and the wheel do not move the page behind it; Escape closes it, and the document is the server\'s HTML again but for the link to PhotoSwipe\'s stylesheet`, opened.length === 0 && sheetFronts.some(f => sheetWants(f).image), opened.join(' | ').slice(0, 900));
                 }
 
                 // The header stays at the top of the window while the page scrolls under it, and what is behind it is
@@ -7286,76 +7403,56 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const stack = at.sets.every((set, i) => i === 0 || set.top >= at.sets[i - 1].bottom - 0.5);
             check(`4. on a touch screen at 390px a project page scrolls freely, its sets one under the other, with no horizontal scroll (${shownOn.data.slug})`, !at.mouse && at.snap === 'none' && Math.abs(at.y - y) <= 1 && stack && at.wide <= 390, `asked for ${y}, rests at ${at.y}; snap ${at.snap}; ${at.wide}px wide`);
             check('3. the header keeps its place and nothing of a photo passing under it shows through', under && at.head.top === 0 && at.headOnTop && differ === 0, under ? `${differ} of ${clear.length} colour values changed` : 'no photo was under the header');
-            // Two taps on a photo, one after the other, open it; a tap closes it. (Taps that this machine was
-            // too slow to send within the wait are two single taps: the set moves on twice, and it is tried again.)
+            // A tap on a photo opens it in the full view.
             await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
             await rest(page);
-            let tapped = { open: 0, tries: 0, touch: '' };
-            for (let i = 0; i < 4 && !tapped.open; i++) {
-                await page.evaluate(() => document.querySelector('project-slides').setState?.({ index: 0 }));
-                const box = await page.evaluate(() => { const r = document.querySelector('project-slides .slide.current .frame').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-                await page.touchscreen.tap(box.x, box.y);
-                await page.touchscreen.tap(box.x, box.y);
-                await page.waitForTimeout(ZOOM_WAIT + 250);
-                tapped = await page.evaluate(n => ({ open: document.querySelectorAll('.zoom').length, tries: n, index: document.querySelector('project-slides').state?.index ?? 0, touch: getComputedStyle(document.querySelector('project-slides .slide.current .frame')).touchAction }), i + 1);
-            }
-            if (tapped.open) { await page.touchscreen.tap(195, 420); await page.waitForTimeout(150); }
-            const closed = await page.evaluate(() => document.querySelectorAll('.zoom').length);
-            check('3. on a touch screen a double tap on a photo opens it (the photo takes no double-tap zoom of the browser\'s: touch-action manipulation), and a tap closes it', tapped.open === 1 && tapped.index === 0 && tapped.touch === 'manipulation' && closed === 0, JSON.stringify({ ...tapped, closed }));
+            const box = await page.evaluate(() => { const r = document.querySelector('project-slides .slide.current .frame').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+            await page.touchscreen.tap(box.x, box.y);
+            await viewRest(page);
+            const tapped = await page.evaluate(fullView);
+            const shownAlt = await page.evaluate(() => document.querySelector('project-slides .slide.current img').alt);
+            if (tapped.open) await page.touchscreen.tap(...(await page.evaluate(() => { const r = document.querySelector('.pswp__button--close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })));
+            const closed = await viewGone(page);
+            check('3. on a touch screen a tap on a photo opens it in the full view, and a tap on "Close" closes it', tapped.open === 1 && tapped.index === 0 && tapped.alt === shownAlt && closed, JSON.stringify({ open: tapped.open, index: tapped.index, alt: tapped.alt, closed }));
         }
-        // A double tap on the open photo, the usual way back from an enlarged picture: the first tap closes it and the second lands
-        // on the photo behind, which stays the photo it was (a single tap there would move the set on). On a page whose first set
-        // has photos to move to. Taps this machine sent more than the wait apart are a tap that closes and a tap of its own: such
-        // a try does not count and is made again.
+        // In the full view a horizontal swipe follows the finger and goes on to the next photo; the page's set follows. On a
+        // page whose first set has photos to move to.
         if (many && firstSet(many).length > 1) {
             await page.goto(`${base}/projects/${many.data.slug}/`);
             await slidesReady(page);
-            await page.waitForFunction(() => { const img = document.querySelector('project-slides .slide.current img'); return img.complete && img.naturalWidth > 0; });
-            let again = { counted: false, last: 'not tried' };
-            for (let i = 0; i < 5 && !again.counted; i++) {
-                await page.evaluate(() => { scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('project-slides').setState({ index: 0 }); });
-                const box = await page.evaluate(() => { const r = document.querySelector('project-slides .slide.current .frame').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-                if (!await page.evaluate(() => document.querySelectorAll('.zoom').length)) {
-                    await page.touchscreen.tap(box.x, box.y);
-                    await page.touchscreen.tap(box.x, box.y);
-                    await page.waitForTimeout(ZOOM_WAIT + 250);
-                }
-                const was = await page.evaluate(() => {
-                    window.__taps = [];
-                    if (!window.__timing) { window.__timing = true; document.addEventListener('click', () => window.__taps.push(performance.now()), true); }
-                    return { open: document.querySelectorAll('.zoom').length, index: document.querySelector('project-slides').state.index };
-                });
-                if (!was.open) { again.last = 'the photo did not open'; continue; }
-                await page.touchscreen.tap(box.x, box.y);
-                await page.touchscreen.tap(box.x, box.y);
-                await page.waitForTimeout(ZOOM_WAIT + 250);
-                const after = await page.evaluate(() => ({ open: document.querySelectorAll('.zoom').length, index: document.querySelector('project-slides').state.index, gap: window.__taps.length >= 2 ? window.__taps[1] - window.__taps[0] : NaN }));
-                again = { counted: after.gap < ZOOM_WAIT - 20, ok: after.open === 0 && after.index === was.index, last: `${after.open} open, photo ${after.index + 1} after photo ${was.index + 1}, the taps ${Math.round(after.gap)} ms apart` };
+            const box = await page.evaluate(() => { const r = document.querySelector('project-slides .slide.current .frame').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+            await page.touchscreen.tap(box.x, box.y);
+            await viewRest(page);
+            const cdp = await context.newCDPSession(page);
+            const from = { x: 300, y: 422 };
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+            const follows = [];
+            for (let k = 1; k <= 8; k++) {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x - 25 * k, y: from.y }] });
+                if (k === 4) follows.push(await page.evaluate(() => document.querySelector('.pswp__container')?.style.transform ?? ''));
             }
-            check(`3. on a touch screen a double tap on an open photo closes it and leaves the set on the photo it showed (${many.data.slug})`, again.counted && again.ok, again.last);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await viewRest(page);
+            const swiped = await page.evaluate(fullView);
+            await page.keyboard.press('Escape');
+            await viewGone(page);
+            const x = parseFloat(follows[0]?.match(/translate3d\((-?[\d.]+)px/)?.[1] ?? 'NaN');
+            check(`3. on a touch screen a horizontal swipe in the full view follows the finger and goes on to the next photo, and the page's set follows (${many.data.slug})`, x < 0 && swiped.open === 1 && swiped.index === 1 && swiped.page === 1, JSON.stringify({ midway: follows[0], index: swiped.index, page: swiped.page }));
         }
-        // The same on a page of text with one picture: two taps on the picture open it, one more closes it, and a single tap does nothing.
+        // The same on a page of text with one picture: a tap on the picture opens it, a tap on "Close" closes it.
         {
             const s = sheetFronts.find(f => sheetWants(f).image);
             if (s) {
                 await page.goto(`${base}/${s.name}/`);
                 await page.waitForFunction(() => { const img = document.querySelector('main.sheet img'); return img.complete && img.naturalWidth > 0; });
-                const spot = async () => page.evaluate(() => { const el = document.querySelector('main.sheet picture'); el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-                const one = await spot();
+                const one = await page.evaluate(() => { const el = document.querySelector('main.sheet picture'); el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
                 await page.touchscreen.tap(one.x, one.y);
-                await page.waitForTimeout(ZOOM_WAIT + 250);
-                const once = await page.evaluate(() => ({ open: document.querySelectorAll('.zoom').length, path: location.pathname }));
-                let tapped = { open: 0, tries: 0 };
-                for (let i = 0; i < 4 && !tapped.open; i++) {
-                    const box = await spot();
-                    await page.touchscreen.tap(box.x, box.y);
-                    await page.touchscreen.tap(box.x, box.y);
-                    await page.waitForTimeout(ZOOM_WAIT + 250);
-                    tapped = await page.evaluate(n => ({ open: document.querySelectorAll('.zoom').length, tries: n, touch: getComputedStyle(document.querySelector('main.sheet picture')).touchAction }), i + 1);
-                }
-                if (tapped.open) { await page.touchscreen.tap(195, 420); await page.waitForTimeout(150); }
-                const closed = await page.evaluate(() => document.querySelectorAll('.zoom').length);
-                check(`3. on a touch screen a single tap on the picture of a page of text does nothing, a double tap opens it (touch-action manipulation: no double-tap zoom of the browser's), and a tap closes it (/${s.name}/)`, once.open === 0 && once.path === `/${s.name}/` && tapped.open === 1 && tapped.touch === 'manipulation' && closed === 0, JSON.stringify({ once, ...tapped, closed }));
+                await viewRest(page);
+                const tapped = await page.evaluate(fullView);
+                const touch = await page.evaluate(() => getComputedStyle(document.querySelector('main.sheet picture')).touchAction);
+                if (tapped.open) await page.touchscreen.tap(...(await page.evaluate(() => { const r = document.querySelector('.pswp__button--close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })));
+                const closed = await viewGone(page);
+                check(`3. on a touch screen a tap on the picture of a page of text opens it in the full view (touch-action manipulation: no double-tap zoom of the browser's on the page), and a tap on "Close" closes it (/${s.name}/)`, tapped.open === 1 && touch === 'manipulation' && closed, JSON.stringify({ open: tapped.open, touch, closed }));
             }
         }
         await context.close();
