@@ -2049,6 +2049,47 @@ try {
             await p.evaluate(() => document.activeElement.blur());
             const under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-slug]')?.dataset.slug, [parkedOn.x + 3, parkedOn.y + 3]);
             const parkedOk = parked.grid > 0 && parked.ons.length <= 1 && parked.ons.every(s => s === order.at(-1)) && moved === under && under !== order.at(-1);
+            // Tab through every thumbnail with the pointer parked over the grid, and through every title with it parked over the
+            // list (800 × 600): the browser scrolls the column to the focused element under the still pointer, and that must
+            // neither take the highlight from the focused project nor end its rest: each time the highlight is on the focused
+            // project alone and its row (or thumbnail) comes wholly into view in the other column.
+            const tabbed = [];
+            for (const [which, other] of [['cell', 'row'], ['row', 'cell']]) {
+                await open(800, 600);
+                const park = await p.evaluate((w) => { const r = document.querySelector(w === 'cell' ? 'project-index .scroll' : 'project-index .rows').getBoundingClientRect(); return { x: r.left + r.width / 3, y: r.top + r.height / 2 }; }, which);
+                await p.mouse.move(park.x, park.y, { steps: 2 });
+                await p.evaluate((w) => {
+                    const start = w === 'cell' ? [...document.querySelectorAll('a[href], button')].filter(el => !el.closest('project-index')).at(-1) : [...document.querySelectorAll('project-index .cell')].at(-1);
+                    start.focus({ focusVisible: true });
+                }, which);
+                let seen = 0;
+                for (let i = 0; i < 200 && seen < listed.length; i++) {
+                    await p.keyboard.press('Tab');
+                    const at = await p.evaluate((w) => { const a = document.activeElement; const r = a.closest('[data-slug]'); return r && r.classList.contains(w) && (w === 'cell' || a.classList.contains('title')) ? r.dataset.slug : (r ? '' : null); }, which === 'cell' ? 'cell' : 'row');
+                    if (at === null) break;
+                    if (!at) continue;
+                    seen++;
+                    // Once the browser's scroll to the focused element is over (no scroll event for 60ms) and two frames have
+                    // passed, the highlight is the focused project's (Chromium's mouseover for what came under the pointer has
+                    // come by then: without the hold it took the highlight on 9 of the 29 thumbnails).
+                    await p.waitForFunction(() => performance.now() - (window.__scrolls.at(-1)?.[2] ?? 0) > 60, null, { timeout: 3000 }).catch(() => {});
+                    await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                    const lit = await p.evaluate(() => document.querySelector('project-index .row.on')?.dataset.slug ?? '');
+                    if (lit !== at) tabbed.push(`${which === 'cell' ? 'thumbnail' : 'title'} ${at}: the highlight on ${lit || 'nothing'} after the browser's scroll`);
+                    const ok = await p.waitForFunction(([s, o]) => {
+                        const sc = document.querySelector(o === 'cell' ? 'project-index .scroll' : 'project-index .rows');
+                        const el = o === 'cell' ? document.querySelector(`#cell-${CSS.escape(s)} .box`) : document.getElementById(`row-${s}`);
+                        const on = [...document.querySelectorAll('project-index .on')].map(e => e.id).sort().join();
+                        if (on !== [`cell-${s}`, `row-${s}`].join()) return false;
+                        if (!el) return true;
+                        const v = sc.getBoundingClientRect();
+                        const b = el.getBoundingClientRect();
+                        return b.top >= v.top - 0.5 && b.bottom <= v.top + sc.clientHeight + 0.5;
+                    }, [at, other], { timeout: 3000 }).then(() => true).catch(() => false);
+                    if (!ok) tabbed.push(`${which === 'cell' ? 'thumbnail' : 'title'} ${at}: ${await p.evaluate(() => [...document.querySelectorAll('project-index .on')].map(e => e.id).join() || 'none')} on`);
+                }
+                if (seen !== listed.length) tabbed.push(`${which}: ${seen} of ${listed.length} reached by Tab`);
+            }
             // Reduced motion: the glide arrives at once (its scroll events all at the place it ends).
             await open(1366, 710, 'reduce');
             const farR = await p.evaluate(() => { const sc = document.querySelector('project-index .scroll').getBoundingClientRect(); const list = document.querySelector('project-index .rows').getBoundingClientRect(); return [...document.querySelectorAll('project-index .row')].find(r => { const b = r.getBoundingClientRect(); const box = document.querySelector(`#cell-${CSS.escape(r.dataset.slug)} .box`)?.getBoundingClientRect(); return b.bottom < list.bottom && box && box.top > sc.bottom + 300; })?.dataset.slug; });
@@ -2110,6 +2151,8 @@ try {
                 none.length === 0, none.slice(0, 4).join(' | '));
             check('6. while a glide started by keyboard focus passes under a pointer standing still on the grid, the highlight stays on the focused project (at most that one change), and the next movement of the pointer puts it on the thumbnail under it (1366 × 710)',
                 parkedOk, JSON.stringify({ parked, moved, under, want: order.at(-1) }));
+            check(`6. Tab through every thumbnail with the pointer parked over the grid, and through every title with it parked over the list: each time the highlight is on the focused project alone and its row (or thumbnail) comes wholly into view, though the browser's own scroll to the focused element moves content under the still pointer (800 × 600)`,
+                tabbed.length === 0, tabbed.slice(0, 4).join(' | '));
             check('6. under prefers-reduced-motion: reduce the column arrives at once, without a glide', reducedOk, JSON.stringify({ farR, jumps: jumps.map(s => s[1]) }));
             if (!filterTried) check(`6. a filter while a rest is pending: ok (with "${tagA}" the rested row did not stay under the pointer with its thumbnail out of view; the check was skipped)`, errors.length === 0, JSON.stringify({ pending, hiddenAfter, errors }));
             else check('6. a filter turned on while a rest is pending (its row still under the pointer, its thumbnail out of view) scrolls nothing and throws nothing', filterOk && errors.length === 0, JSON.stringify({ filtered, errors }));

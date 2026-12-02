@@ -44,10 +44,10 @@ class ProjectIndex extends BaseComponent {
         this.addEventListener('mousedown', e => { if (e.button === 1 && this.roomLink(e)) e.preventDefault(); }, { signal: this.signal });
         this.addEventListener('auxclick', e => { if (e.button === 1) this.follow(e); }, { signal: this.signal });
         this.addEventListener('mouseover', (e) => {
+            // `under` follows whatever is under the pointer, the content moving under a still pointer included; a pointer rest
+            // whose project is no longer under the pointer comes to nothing (its `still()`), and a keyboard rest is not the
+            // pointer's to end.
             this.under = slugOf(e.target);
-            // A row or cell that comes under the pointer is no rest on the one the pointer moved to: a real move sends
-            // pointermove next, which starts the rest again; the content moving under a still pointer sends none.
-            if (this.restAt !== placeOf(e.target)) this.unrest();
             if (!this.held) this.point(e.target);
         }, { signal: this.signal });
         // Only a real movement of the pointer starts a rest (Chromium sends no pointermove when the content moves under it),
@@ -64,12 +64,16 @@ class ProjectIndex extends BaseComponent {
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
         // Focus in a row or a cell highlights it; focus that lands on one of the two columns themselves (a key, a click on
         // a spot of the list that is no link or button) is no project's, and leaves the highlight with the pointer.
-        // Keyboard focus (not a click's) that lands in one rests there like the pointer.
+        // Keyboard focus (not a click's) that lands in one rests there like the pointer, and holds the highlight like a scroll
+        // of the script's: the browser scrolls a column to the focused element, and what then passes under a pointer standing
+        // still must not take the highlight from it, until the pointer really moves.
         this.addEventListener('focusin', (e) => {
             if (!e.target.closest?.('[data-slug]')) return;
             this.point(e.target);
             const at = placeOf(e.target);
-            if (e.target.matches(':focus-visible')) this.restOn(at, () => placeOf(document.activeElement) === at);
+            if (!e.target.matches(':focus-visible')) return;
+            this.held = true;
+            this.restOn(at, () => placeOf(document.activeElement) === at);
         }, { signal: this.signal });
         // Focus that leaves a row or a cell hands the highlight back to the pointer: to the project it is on, or to none when
         // it is outside the list, whatever focus goes to (a column, the page, another window). Not when focus goes to
