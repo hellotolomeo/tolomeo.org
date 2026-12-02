@@ -82,6 +82,10 @@ class ProjectIndex extends BaseComponent {
             if (toRow(e.relatedTarget)) return;
             queueMicrotask(() => { if (!toRow(document.activeElement)) this.pointAt(this.under); });
         }, { signal: this.signal });
+        // The kept place is for the next showing of this page, whatever it is: shown again from the browser's back/forward
+        // cache, the page is as it was left and takes nothing, but the place is forgotten all the same, so that no later
+        // load finds it.
+        window.addEventListener('pageshow', (e) => { if (e.persisted) forget(); }, { signal: this.signal });
         window.addEventListener('popstate', () => {
             const filter = this.fromUrl();
             remember(filter);
@@ -342,15 +346,19 @@ const KEY = 'tolomeo:filter';
 function remember(filter) {
     try { sessionStorage.setItem(KEY, JSON.stringify(filter)); } catch { /* storage unavailable: nothing to bring back */ }
 }
-// Where the page was left (leave()), for one load: take() hands it over and forgets it, whatever the load is.
+// Where the page was left (leave()), for the next showing of the page: take() hands it over and forgets it on every load,
+// and a showing from the back/forward cache forgets it (the `pageshow` listener).
 const PLACE = 'tolomeo:place';
 function keep(place) {
     try { sessionStorage.setItem(PLACE, JSON.stringify(place)); } catch { /* storage unavailable: nothing comes back */ }
 }
+function forget() {
+    try { sessionStorage.removeItem(PLACE); } catch { /* storage unavailable: nothing was kept */ }
+}
 function take() {
     try {
         const value = JSON.parse(sessionStorage.getItem(PLACE) ?? 'null');
-        sessionStorage.removeItem(PLACE);
+        forget();
         const n = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
         return value && typeof value === 'object' ? { grid: n(value.grid), list: n(value.list), y: n(value.y), slug: String(value.slug ?? '') } : null;
     } catch { return null; }

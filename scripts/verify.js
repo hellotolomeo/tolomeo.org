@@ -2256,12 +2256,28 @@ try {
             };
             await plain('a later plain visit', () => p.goto(`${base}/`));
             await plain('from About', async () => { await p.goto(`${base}/info/`); await p.click('.back a'); await p.waitForURL(`${base}/`); });
-            await plain('a reload after the return', async () => { await p.click('.back a'); await ready(); await p.reload(); });
-            // The browser's Back that loads the page again (its back/forward cache refused, by an unload listener the check adds):
-            // the two columns come back.
+            // Used once: back from a project page reached by its address (no place kept since the last return) starts at the top.
+            const another = listed.find(x => x !== listed[0]);
+            await plain('back from a project reached by its address, after a return', async () => { await p.click('.back a'); await ready(); await p.goto(`${base}/projects/${another}/`); await p.click('.back a'); await p.waitForURL(`${base}/`); });
+            // A reload of a home page that has a place kept and not yet taken (kept by a click whose way out the check stops):
+            // nothing comes back, though the reload has the project page as its referrer.
+            await plain('a reload with a place kept', async () => {
+                await p.click('.back a');
+                await ready();
+                await p.evaluate(() => {
+                    document.querySelector('project-index .scroll').scrollTop = 900;
+                    document.querySelector('project-index .rows').scrollTop = 40;
+                    addEventListener('click', e => e.preventDefault(), { once: true });
+                    document.querySelector('project-index .row:nth-child(3) .title').click();
+                });
+                const kept = await p.evaluate(() => sessionStorage.getItem('tolomeo:place'));
+                if (!kept) want('a reload with a place kept: the place was kept', false, kept);
+                await p.reload();
+            });
+            // The browser's Back that loads the page again, not from its back/forward cache (which Playwright turns off, with
+            // --disable-back-forward-cache): the two columns come back.
             await p.goto(`${base}/`);
             await ready();
-            await p.evaluate(() => addEventListener('unload', () => {}));
             const kept = await p.evaluate(() => { const g = document.querySelector('project-index .scroll'); const l = document.querySelector('project-index .rows'); g.scrollTop = 900; l.scrollTop = 80; return { grid: g.scrollTop, list: l.scrollTop }; });
             await p.click('project-index .row:nth-child(10) .title');
             await p.waitForURL(/\/projects\/.+\//);
@@ -2324,10 +2340,19 @@ try {
                     marker: window.__marker === true, shows: window.__shows, defines: window.__defines,
                     grid: document.querySelector('project-index .scroll').scrollTop, list: document.querySelector('project-index .rows').scrollTop,
                     changed: window.__watch.takeRecords().length,
+                    kept: sessionStorage.getItem('tolomeo:place'),
                 }));
+                // The place kept when the project was opened is forgotten by that showing: the visitor scrolls back to the top,
+                // reaches another project by its address and follows its `back`, and nothing comes back.
+                await fp.evaluate(() => { document.querySelector('project-index .scroll').scrollTop = 0; document.querySelector('project-index .rows').scrollTop = 0; });
+                await fp.goto(`${base}/projects/${listed.at(-1)}/`);
+                await fp.click('.back a');
+                await fp.waitForURL(`${base}/`);
+                await fp.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                const later = await fp.evaluate(() => ({ grid: document.querySelector('project-index .scroll').scrollTop, list: document.querySelector('project-index .rows').scrollTop, on: document.querySelectorAll('project-index .on').length }));
                 await full.close();
-                check('2. the browser\'s Back restores the home page from its back/forward cache (full Chromium build): the same document, both columns where they were, the component not defined again and nothing in it changed',
-                    after.marker && JSON.stringify(after.shows) === '[false,true]' && after.defines === 1 && after.grid === before.grid && after.list === before.list && after.changed === 0, JSON.stringify({ before, after }));
+                check('2. the browser\'s Back restores the home page from its back/forward cache (full Chromium build): the same document, both columns where they were, the component not defined again and nothing in it changed; that showing forgets the place kept when the project was opened, so a later `back` from a project reached by its address starts at the top',
+                    after.marker && JSON.stringify(after.shows) === '[false,true]' && after.defines === 1 && after.grid === before.grid && after.list === before.list && after.changed === 0 && after.kept === null && later.grid === 0 && later.list === 0 && later.on === 0, JSON.stringify({ before, after, later }));
             }
         }
 
