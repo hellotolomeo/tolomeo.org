@@ -79,7 +79,8 @@ class ProjectIndex extends BaseComponent {
             this.point(e.target);
             const at = placeOf(e.target);
             if (!e.target.matches(':focus-visible')) return;
-            this.held = true;
+            // Only where there is a pointer to end it: a screen that cannot hover sends no pointermove.
+            if (matchMedia('(hover: hover)').matches) this.held = true;
             this.restOn(at, () => placeOf(document.activeElement) === at);
         }, { signal: this.signal });
         // Focus that leaves a row or a cell hands the highlight back to the pointer: to the project it is on, or to none when

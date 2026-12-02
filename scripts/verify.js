@@ -2498,6 +2498,31 @@ try {
             const returned = await tapOver();
             await touch.close();
             want('at 390 × 844 with touch, after a return the mouseover of a tap marks its row as on a fresh page', fresh.on === fresh.want && returned.on === returned.want, { fresh, returned });
+            // The same at 820 × 1180 on a screen that cannot hover, where the page has its two columns (a tablet): after a return,
+            // and after keyboard focus on a title (a tablet with a keyboard), the mouseover of a tap on another row marks that
+            // row. Nothing there could end a hold: a finger sends no pointermove the index counts.
+            const tablet = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 820, height: 1180 }, hasTouch: true });
+            const tb = await tablet.newPage();
+            const overRow = (i) => tb.evaluate((k) => {
+                const r = document.querySelectorAll('project-index .row')[k];
+                r.querySelector('.years').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done({ want: r.dataset.slug, on: document.querySelector('project-index .row.on')?.dataset.slug ?? '' }))));
+            }, i);
+            await tb.goto(`${base}/`);
+            await tb.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const noHover = await tb.evaluate(() => matchMedia('(hover: none)').matches);
+            await tb.evaluate(() => document.querySelector('project-index .cell:nth-child(4) .box').click());
+            await tb.waitForURL(/\/projects\/.+\//);
+            await tb.evaluate(() => document.querySelector('.back a').click());
+            await tb.waitForURL(`${base}/`);
+            await tb.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const tabletReturn = await overRow(6);
+            await tb.goto(`${base}/`);
+            await tb.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            await tb.evaluate(() => document.querySelector('project-index .row:nth-child(2) .title').focus({ focusVisible: true }));
+            const tabletFocus = await overRow(6);
+            await tablet.close();
+            want('at 820 × 1180 on a screen that cannot hover, the mouseover of a tap marks its row after a return and after keyboard focus on a title', noHover && tabletReturn.on === tabletReturn.want && tabletFocus.on === tabletFocus.want, { noHover, tabletReturn, tabletFocus });
             check('2. after `back` from a project page the home page is where it was left: its filter, both columns where they were (below 720px the window), at once; the project come back from (after `next`, the one last seen) in view in both columns and highlighted until the pointer moves onto another row, the only change the classes of its row and cell; a reload, a visit from About and a later plain visit start at the top; the browser\'s Back without its cache brings the two columns back (1366 × 710, 390 × 844)',
                 wrong.length === 0 && errors.length === 0, `${wrong.slice(0, 3).join(' | ')} ${errors.join('; ')}`);
 
