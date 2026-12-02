@@ -39,6 +39,10 @@ class ProjectIndex extends BaseComponent {
     // Where the last pointermove in the index was: a move to the same place is none.
     lastX = NaN;
     lastY = NaN;
+    // The columns the visitor set moving (the wheel or two fingers on a trackpad over it, a key handed to it, a press on its
+    // bar), each until it has come to rest; and the timer of each, run again by every scroll event.
+    driven = new Set();
+    settling = new Map();
 
     connectedCallback() {
         this.addEventListener('click', e => this.click(e), { signal: this.signal });
@@ -65,7 +69,11 @@ class ProjectIndex extends BaseComponent {
             const at = placeOf(e.target);
             if (at !== this.restAt) this.restOn(at, () => this.under === at.slice(at.indexOf(':') + 1));
         }, { signal: this.signal });
-        this.addEventListener('wheel', () => { this.held = false; }, { passive: true, signal: this.signal });
+        this.addEventListener('wheel', (e) => { this.held = false; this.drive(e.target.closest?.('.scroll, .rows')); }, { passive: true, signal: this.signal });
+        // A press on a column's own box (its scroll bar, or its padding), not on a row, a cell or a tag in it.
+        this.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' && e.target.matches?.('.scroll, .rows')) this.drive(e.target); }, { signal: this.signal });
+        // Scroll events do not bubble; the index hears its columns' in the capture phase.
+        this.addEventListener('scroll', e => this.scrolled(e.target), { capture: true, passive: true, signal: this.signal });
         this.addEventListener('mouseleave', () => { this.under = ''; this.lastX = this.lastY = NaN; this.unrest(); this.pointAt(''); this.column = null; }, { signal: this.signal });
         this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
@@ -123,6 +131,9 @@ class ProjectIndex extends BaseComponent {
 
     onDisconnected() {
         this.unrest();
+        for (const timer of this.settling.values()) clearTimeout(timer);
+        this.settling.clear();
+        this.driven.clear();
     }
 
     getTemplateContext() {
@@ -207,7 +218,43 @@ class ProjectIndex extends BaseComponent {
         if (active && active !== document.body && !columns.includes(active)) return;
         const over = this.column?.querySelector(':scope > :is(.scroll, .rows)');
         const to = over ?? (columns.includes(active) ? active : columns[0]);
+        this.drive(to);
         if (to && to !== active) to.focus({ preventScroll: true });
+    }
+
+    // A column the visitor sets moving. Its scrolls, and only those of a column so set, are watched until it comes to rest;
+    // a scroll the script makes (a glide, the return after `back`) or a filter's render makes no column driven.
+    drive(column) {
+        if (column && this.contains(column) && matchMedia('(min-width: 720px)').matches) this.driven.add(column);
+    }
+
+    // Every scroll event of a driven column puts its rest off by `rest` ms: it has come to rest when it has not moved for that
+    // long, the same wait as a pointer's rest, measured from the column's last movement. While it moves, nothing starts.
+    scrolled(column) {
+        if (!this.driven.has(column)) return;
+        clearTimeout(this.settling.get(column));
+        this.settling.set(column, setTimeout(() => this.settled(column), this.state.rest));
+    }
+
+    // A column that has come to rest under the pointer is a rest on the project there: its row and thumbnail are marked and
+    // the other column glides to it, as after a pointer movement. The pointer's place is its last position in the index
+    // (`lastX` / `lastY`, forgotten when it leaves), not `under`: Chromium sends a mouseover after a scroll, other engines may
+    // send it late or not at all. Nothing when the pointer is outside the index, over the other column or on the bar itself.
+    settled(column) {
+        this.settling.delete(column);
+        this.driven.delete(column);
+        if (!this.isConnected || !matchMedia('(min-width: 720px)').matches || Number.isNaN(this.lastX)) return;
+        const el = document.elementFromPoint(this.lastX, this.lastY);
+        if (!el || !column.contains(el)) return;
+        const at = placeOf(el);
+        if (!at) return;
+        const [where, slug] = [at.slice(0, at.indexOf(':')), at.slice(at.indexOf(':') + 1)];
+        this.unrest();
+        this.restAt = at;
+        this.under = slug;
+        this.pointAt(slug);
+        const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        this.reveal(slug, where === 'row' ? 'cell' : 'row', smooth ? 'smooth' : 'instant');
     }
 
     // A rest begins on `at` (a placeOf), or none when it is ''; when it lasts `rest` ms and `still()` holds, the other
@@ -260,6 +307,7 @@ class ProjectIndex extends BaseComponent {
         const goal = Math.max(0, Math.min(most, Math.round(to)));
         if (Math.abs(goal - scroller.scrollTop) < 1) return false;
         this.held = true;
+        this.driven.delete(scroller);
         scroller.scrollTo({ top: goal, behavior });
         return true;
     }
