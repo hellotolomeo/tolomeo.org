@@ -405,6 +405,9 @@ const fullView = () => {
         bar: bar && r(bar) ? [cs(bar).backgroundColor, cs(bar).paddingTop, cs(bar).paddingBottom, cs(bar).paddingLeft].join(' ') : '',
         dotLike: dotLike.map(d => `${d.localName}.${d.className}${d.getAttribute('aria-label') ? ` "${d.getAttribute('aria-label')}"` : ''}`),
         index: at ? atSet.indexOf(at) : -1,
+        // The box the page shows that photo at (none while the page shows another), and the screen's pixels to the px.
+        pageBox: at && at.getBoundingClientRect().width > 0 ? r(at) : null,
+        dpr: devicePixelRatio,
         caption: caption && !caption.hidden && caption.getClientRects().length ? { text: caption.textContent.replace(/\s+/g, ' ').trim(), html: caption.innerHTML, box: r(caption), color: cs(caption).color, size: cs(caption).fontSize, line: cs(caption).lineHeight } : null,
         page: set?.state?.index ?? null,
         y: scrollY,
@@ -424,16 +427,24 @@ const viewRest = (page) => page.waitForFunction(() => {
     return window.__viewRest >= 6;
 }, null, { timeout: 8000, polling: 'raf' }).then(() => true, () => false);
 const viewGone = (page) => page.waitForFunction(() => !document.querySelector('.pswp'), null, { timeout: 5000 }).then(() => true, () => false);
-// What is off in the full view's picture and its bar, or '': the picture as large as the window allows up to its file's own size
-// (2 Dec 2026, the owner, a trial: "max image size will be native image size (don't fill browser window / upsize)"; the side that
-// limits it on the window's edge, or the file's size, never more), in its middle, no room kept for anything; no dot nor anything of their kind; for a photo with
+// The size the full view shows a picture at, as a share of its file's px (2 Dec 2026, the owner, a trial: "max image size will be
+// native image size (don't fill browser window / upsize)", and on a screen of two device pixels to the px "it's still increasing all
+// images to fill the browser"): as large as the window allows, but no more than one pixel of the file on one pixel of the screen, and
+// never smaller than the page shows the photo.
+const viewFit = (v, want) => {
+    const room = Math.min(v.vw / want.width, v.vh / want.height);
+    const page = v.pageBox ? Math.min(v.pageBox.width / want.width, v.pageBox.height / want.height) : 0;
+    return Math.min(room, Math.max(1 / (v.dpr || 1), page));
+};
+// What is off in the full view's picture and its bar, or '': the picture at viewFit()'s size (the side that limits it on the
+// window's edge, or one pixel of its file on one of the screen, or the page's own size), in its middle, no room kept for anything; no dot nor anything of their kind; for a photo with
 // a caption a bar across the window's lower edge over it, the ground colour at 0.65, with the caption in it, in the caption's type
 // and colour, the page's own caption word for word, at most 560px wide; no bar for a photo without a caption, in a set or alone.
 const viewOff = (v, want) => {
     const off = [];
     if (!v.img) return 'no picture';
     const wide = v.vw >= VIEW.wide;
-    const fit = Math.min(1, v.vw / want.width, v.vh / want.height);
+    const fit = viewFit(v, want);
     const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
     if (!near(v.img.width, want.width * fit) || !near(v.img.height, want.height * fit)) off.push(`the picture ${v.img.width.toFixed(1)} × ${v.img.height.toFixed(1)}, not ${(want.width * fit).toFixed(1)} × ${(want.height * fit).toFixed(1)} in a window of ${v.vw} × ${v.vh}`);
     if (!near((v.img.left + v.img.right) / 2, v.vw / 2) || !near((v.img.top + v.img.bottom) / 2, v.vh / 2)) off.push(`the picture not in the middle of the window (${v.img.left.toFixed(1)}, ${v.img.top.toFixed(1)})`);
@@ -3645,34 +3656,16 @@ try {
             check(`3. with the browser's scroll bars drawn, the page's bar does not show beside the full view, and nothing behind it moves: the page's photo and the scroll position before, while it is open and after it has closed are the same, on a page that scrolls and on one that does not, where nothing is added (${want.scrolls?.replace(base, '') ?? '-'}, ${want.still?.replace(base, '') ?? '-'}; 1366 × 710)`,
                 tried.length === 2 && tried.every(t => t === ''), tried.filter(Boolean).join(' | '));
         }
-        // A picture is never shown larger than its file (2 Dec 2026, the owner, a trial: "max image size will be native image
-        // size (don't fill browser window / upsize)"; until then it filled the window whatever its file): the photo whose
-        // original is the narrowest, at 1920 × 1080, is shown at exactly its file's size, centred, where the first photo of the
-        // largest set (a larger file) fills the window's limiting side. And there is no second level of zoom (the owner, the same day: "we can remove the 2nd level of zoom"):
-        // with a mouse nothing makes it larger, neither the Z key nor ctrl with the wheel (a trackpad's pinch), the cursor
-        // over it is zoom-out, and a click on it, or a double click, closes the full view into its photo, every frame of it
-        // no larger than at rest.
+        // There is no second level of zoom (the owner, 2 Dec 2026: "we can remove the 2nd level of zoom"): on the photo whose
+        // original is the narrowest, at 1920 × 1080, at viewFit()'s size, with a mouse nothing makes it larger, neither the Z key
+        // nor ctrl with the wheel (a trackpad's pinch), the cursor over it is zoom-out, and a click on it, or a double click,
+        // closes the full view into its photo, every frame of it no larger than at rest. (The size cap's own check is the next.)
         {
             const manifest = JSON.parse(readFileSync(join(dist, 'images/manifest.json'), 'utf8')).entries;
             const picOf = (p, im) => { let v = String(im.image).trim().replace(/^\/?images\//, ''); if (!v.includes('/')) v = `projects/${p.data.slug}/${v}`; return manifest[v] ?? null; };
             const small = [...published].flatMap(p => photos(p).map(im => ({ p, im, pic: picOf(p, im) }))).filter(x => x.pic?.width).sort((x, y) => x.pic.width - y.pic.width)[0];
             if (small) {
                 await page.setViewportSize({ width: 1920, height: 1080 });
-                const big = { ok: false, said: 'no photo of the largest set' };
-                if (many) {
-                    await page.goto(`${base}/projects/${many.data.slug}/`);
-                    await slidesReady(page);
-                    const bigWant = await pagePhotos(page);
-                    await page.click(`${top} .current .frame`);
-                    await viewRest(page);
-                    const bv = await page.evaluate(fullView);
-                    await page.keyboard.press('Escape');
-                    await viewGone(page);
-                    const limit = Math.min(bv.vw / bigWant[0].width, bv.vh / bigWant[0].height);
-                    const edge = bv.img && (Math.abs(bv.img.width - bv.vw) <= 0.6 || Math.abs(bv.img.height - bv.vh) <= 0.6);
-                    big.ok = limit < 1 && Boolean(edge) && viewOff(bv, bigWant[0]) === '';
-                    big.said = `${many.data.slug}, an original ${bigWant[0].width} × ${bigWant[0].height}, shown ${Math.round(bv.img?.width ?? 0)} × ${Math.round(bv.img?.height ?? 0)}`;
-                }
                 await page.goto(`${base}/projects/${small.p.data.slug}/`);
                 await slidesReady(page);
                 const [n, i] = await page.evaluate((w) => {
@@ -3720,10 +3713,95 @@ try {
                 if (!clickGone) { await page.keyboard.press('Escape'); await viewGone(page); }
                 const at = await page.evaluate((n) => document.querySelectorAll('project-slides')[n].state?.index ?? 0, n);
                 const said = `${off} ${small.p.data.slug}: an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080; the cursor ${cursor}; after Z ${Math.round(byZ)}px, after ctrl + wheel ${Math.round(byWheel)}px (the page at ${pageZoom}); a double click ${dblGone ? 'closed it' : 'left it open'}, ${afterDbl.open} open after, at most ${Math.round(afterDbl.widest)}px wide; a click ${clickGone ? 'closed it' : 'left it open'}, the page's set on photo ${at + 1}`;
-                check(`3. a picture whose file is smaller than the window is shown at exactly its file's size, centred, and one larger than the window fills the window's limiting side (${big.said}); with a mouse nothing zooms it further (the Z key, ctrl with the wheel, a double click), the cursor over it is zoom-out, and a click or a double click on it closes the full view into its photo (${small.p.data.slug}, an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080)`,
-                    off === '' && Math.abs(v.img.width - small.pic.width) <= 1 && big.ok && cursor === 'zoom-out' && Math.abs(byZ - v.img.width) <= 1 && Math.abs(byWheel - v.img.width) <= 1 && pageZoom === 1
+                check(`3. the full view at its size (${small.p.data.slug}, an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080); with a mouse nothing zooms it further (the Z key, ctrl with the wheel, a double click), the cursor over it is zoom-out, and a click or a double click on it closes the full view into its photo`,
+                    off === '' && cursor === 'zoom-out' && Math.abs(byZ - v.img.width) <= 1 && Math.abs(byWheel - v.img.width) <= 1 && pageZoom === 1
                     && dblGone && afterDbl.open === 0 && afterDbl.widest <= v.img.width + 1 && clickGone && at === i, said);
             }
+        }
+        // The size cap, a trial (2 Dec 2026, the owner: "max image size will be native image size (don't fill browser window /
+        // upsize)", and, of a cap that counted px, on a screen of two device pixels to the px: "it's still increasing all images to
+        // fill the browser"): viewFit(). At 1366 × 710 with 1, 2 and 3 device pixels to the px (a browser context each), on the photo
+        // with the most pixels and on the one with the narrowest original: a file with more pixels than the window fills its limiting
+        // side, one with fewer is shown at exactly one pixel of the file on one pixel of the screen, centred, and a small file is never
+        // shown smaller than the page shows it. Then, with 2 device pixels to the px, every photo of every set of several reached by
+        // stepping from the one before (the page's set following): each at viewFit()'s size, never smaller than the page then shows it.
+        {
+            const manifest = JSON.parse(readFileSync(join(dist, 'images/manifest.json'), 'utf8')).entries;
+            const picOf = (p, im) => { let v = String(im.image).trim().replace(/^\/?images\//, ''); if (!v.includes('/')) v = `projects/${p.data.slug}/${v}`; return manifest[v] ? { ...manifest[v], name: v.split('/').pop().replace(/\.[^.]+$/, '') } : null; };
+            const all = published.flatMap(p => photos(p).map(im => ({ p, pic: picOf(p, im) }))).filter(x => x.pic?.width);
+            const most = [...all].sort((x, y) => y.pic.width * y.pic.height - x.pic.width * x.pic.height)[0];
+            const least = [...all].sort((x, y) => x.pic.width - y.pic.width)[0];
+            const capOff = [];
+            const kinds = { fills: [], real: [], page: [] };
+            const kindOf = (v, want) => {
+                const room = Math.min(v.vw / want.width, v.vh / want.height);
+                const fit = viewFit(v, want);
+                return Math.abs(fit - room) < 1e-6 ? 'fills' : Math.abs(fit - 1 / v.dpr) < 1e-6 ? 'real' : 'page';
+            };
+            for (const dpr of [1, 2, 3]) {
+                const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, deviceScaleFactor: dpr });
+                const p = await ctx.newPage();
+                for (const [what, x] of [['the most pixels', most], ['the narrowest', least]]) {
+                    if (!x) { capOff.push(`no photo with ${what}`); continue; }
+                    await p.goto(`${base}/projects/${x.p.data.slug}/`);
+                    await slidesReady(p);
+                    const [n, i] = await p.evaluate((name) => {
+                        const sets = [...document.querySelectorAll('project-slides')];
+                        for (let n = 0; n < sets.length; n++) {
+                            const i = [...sets[n].querySelectorAll('.frame img')].findIndex(img => (img.getAttribute('src') ?? '').split('/').pop().startsWith(`${name}.`));
+                            if (i >= 0) return [n, i];
+                        }
+                        return [-1, -1];
+                    }, x.pic.name);
+                    if (n < 0) { capOff.push(`${dpr}x: ${x.pic.name} not found on its page`); continue; }
+                    const want = await pagePhotos(p, `project-slides:nth-of-type(${n + 1})`);
+                    await p.evaluate(([n, i]) => { const set = document.querySelectorAll('project-slides')[n]; set.goTo?.(i); set.scrollIntoView({ block: 'start', behavior: 'instant' }); }, [n, i]);
+                    await rest(p);
+                    await p.click(`project-slides:nth-of-type(${n + 1}) .current .frame`);
+                    await viewRest(p);
+                    const v = await p.evaluate(fullView);
+                    await p.keyboard.press('Escape');
+                    await viewGone(p);
+                    const off = viewOff(v, want[i]);
+                    const kind = off ? 'off' : kindOf(v, want[i]);
+                    const said = `${dpr}x ${x.p.data.slug} (${want[i].width} × ${want[i].height}): ${Math.round(v.img?.width ?? 0)} × ${Math.round(v.img?.height ?? 0)}, the page ${Math.round(v.pageBox?.width ?? 0)}px, ${kind}`;
+                    if (off || !v.pageBox || v.img.width < v.pageBox.width - 1) capOff.push(`${said}${off ? `: ${off}` : ''}`);
+                    else kinds[kind].push(said);
+                }
+                if (dpr === 2) {
+                    const stepped = [];
+                    let steps = 0;
+                    for (const pr of published.filter(q => setsOf(q).some(set => set.length > 1))) {
+                        await p.goto(`${base}/projects/${pr.data.slug}/`);
+                        await slidesReady(p);
+                        const counts = await p.evaluate(() => [...document.querySelectorAll('project-slides')].map(el => el.querySelectorAll('.slide').length));
+                        for (let n = 0; n < counts.length; n++) {
+                            if (counts[n] < 2) continue;
+                            const want = await pagePhotos(p, `project-slides:nth-of-type(${n + 1})`);
+                            await p.evaluate((n) => { const set = document.querySelectorAll('project-slides')[n]; set.goTo?.(0); set.scrollIntoView({ block: 'start', behavior: 'instant' }); }, n);
+                            await rest(p);
+                            await p.click(`project-slides:nth-of-type(${n + 1}) .current .frame`);
+                            await viewRest(p);
+                            for (let i = 1; i < counts[n]; i++) {
+                                await p.keyboard.press('ArrowRight');
+                                await viewRest(p);
+                                const v = await p.evaluate(fullView);
+                                steps++;
+                                const off = v.index !== i ? `photo ${v.index + 1}` : viewOff(v, want[i]);
+                                if (off || !v.pageBox || v.img.width < v.pageBox.width - 1) stepped.push(`${pr.data.slug} photo ${i + 1}: ${Math.round(v.img?.width ?? 0)}px, the page ${Math.round(v.pageBox?.width ?? 0)}px${off ? `: ${off}` : ''}`);
+                            }
+                            await p.keyboard.press('Escape');
+                            await viewGone(p);
+                        }
+                    }
+                    if (stepped.length || !steps) capOff.push(`after a step (${steps} steps): ${stepped.slice(0, 4).join('; ') || 'none taken'}`);
+                    kinds.steps = steps;
+                }
+                await ctx.close();
+            }
+            const need = ['fills', 'real', 'page'].filter(k => !kinds[k].length);
+            check(`3. the full view's size, a trial: at 1366 × 710 with 1, 2 and 3 device pixels to the px, a file with more pixels than the window fills its limiting side, one with fewer is shown at one pixel of the file on one pixel of the screen, centred, a small file never smaller than the page shows it; and at 2 device pixels every photo reached by a step (${kinds.steps ?? 0}) at that size, never smaller than the page then shows it (${[...kinds.fills, ...kinds.real, ...kinds.page].join('; ')})`,
+                capOff.length === 0 && need.length === 0, [...capOff, ...need.map(k => `no case of ${k}`)].join(' | '));
         }
         if (single) {
             await page.setViewportSize({ width: 1366, height: 710 });
