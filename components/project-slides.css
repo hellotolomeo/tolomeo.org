@@ -136,7 +136,7 @@ project-slides:defined .slide:not(.current) {
 }
 
 project-slides:defined .frame {
-  cursor: zoom-in;
+  cursor: pointer;
   touch-action: pan-y pinch-zoom;
 }
 
@@ -159,7 +159,7 @@ project-slides:not(:defined) .slide:not(:first-child) {
 
 @media (scripting: enabled) {
   project-slides .frame {
-    cursor: zoom-in;
+    cursor: pointer;
   }
 
   project-slides:not(:defined) {

@@ -260,17 +260,102 @@ html.gallery-gutter {
   stroke-width: 2;
 }
 
+.pswp__top-bar {
+  height: 44px;
+}
+
+.pswp__button--close {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  color: var(--tag);
+}
+
+.pswp__button--close svg {
+  top: 12px;
+  left: auto;
+  right: 12px;
+  transform: translate(50%, -50%);
+  opacity: 1;
+  filter: none;
+}
+
+.pswp__button--close:is(:hover, :focus-visible) {
+  color: var(--link);
+}
+
+.pswp.gallery .pswp__img {
+  cursor: default;
+}
+
+.pswp.gallery:is(.gallery--at-prev, .gallery--at-next) .pswp__img {
+  cursor: pointer;
+}
+
+.pswp.gallery.gallery--larger .pswp__img {
+  cursor: grab;
+}
+
+.pswp.gallery.gallery--larger .pswp__img:active {
+  cursor: grabbing;
+}
+
+@media (hover: hover) {
+  .pswp.gallery .pswp__button--arrow {
+    top: calc(var(--gallery-middle, 50vh) - 22px);
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+
+  .pswp.gallery .pswp__button--arrow--prev {
+    left: var(--gallery-left, 0px);
+  }
+
+  .pswp.gallery .pswp__button--arrow--next {
+    right: auto;
+    left: calc(var(--gallery-right, 100vw) - 44px);
+  }
+
+  .pswp.gallery.gallery--at-prev .pswp__button--arrow--prev,
+  .pswp.gallery.gallery--at-next .pswp__button--arrow--next,
+  .pswp.gallery .pswp__button--arrow:focus-visible {
+    opacity: 1;
+  }
+
+  .pswp.gallery .pswp__button--arrow:focus-visible {
+    pointer-events: auto;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: reduce) {
+  .pswp.gallery .pswp__button--arrow {
+    transition: none;
+  }
+}
+
 .gallery-under {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  top: var(--gallery-under, auto);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 24px;
-  background: rgb(242 242 242 / 0.65);
+  padding: 0 24px;
   pointer-events: none !important;
+}
+
+.gallery-measure {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  max-width: min(560px, calc(100vw - 48px));
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .gallery-under[hidden] {
@@ -293,7 +378,7 @@ html.gallery-gutter {
 }
 
 .gallery-caption {
-  max-width: 560px;
+  max-width: min(560px, calc(100vw - 48px));
   margin: 0;
   color: #444;
   font-size: 14.5px;

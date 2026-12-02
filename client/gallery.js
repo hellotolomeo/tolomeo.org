@@ -1,8 +1,8 @@
 // The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
 // picture marked `data-zoom` opens it over the page, filling the browser's window (never the whole
-// screen), the picture as large as the window allows, its caption on a bar over its lower edge; in
-// a set of several photos it steps through the set (its arrows, the left / right keys, a swipe) and
-// the page's set follows, so closing lands on the photo last seen. It is
+// screen) on a see-through ground, the picture as large as the window allows less a margin, its caption
+// under it; in a set of several photos it steps through the set (the picture's left and right thirds,
+// its arrows, the left / right keys, a swipe) and the page's set follows, so closing lands on the photo last seen. It is
 // PhotoSwipe's core (lib/vendor/photoswipe.min.js, its stylesheet beside it), fetched the first time
 // the pointer comes onto a picture or presses it; until then nothing here runs but the listeners, and
 // the page's HTML is not touched. What stays after closing: the one <link> to PhotoSwipe's stylesheet.
@@ -19,6 +19,20 @@ const IDLE = Number(document.querySelector('script[src$="/client/gallery.js"]')?
 // of genie kinda way. is that better than just popping it up?"): the site's 0.2s. 0 pops it up and away;
 // PhotoSwipe also pops at 50 or less. Under prefers-reduced-motion it pops.
 const FADE = 200;
+// The opacity of the full view's ground, the page's ground colour (2 Dec 2026, the owner: "let's also make
+// the white background semi-transparent"): the page shows faintly behind it.
+const GROUND = 0.9;
+// The room kept round the picture (2 Dec 2026, the owner: "with making it less fullscreen, should we revert
+// to how it was before we went fullscreen?"): MARGIN px on every side from WIDE px, above and below only
+// in a narrower window (the page's own photo is already the page less 24px a side there); a caption is
+// CAPTION_GAP px under the picture.
+const MARGIN = 24;
+const WIDE = 900;
+const CAPTION_GAP = 12;
+// A click in the picture's middle third shows it at one file pixel per screen pixel where that is at least
+// ACTUAL times its size at rest (2 Dec 2026, the owner: "think about whether zoom should either be click in
+// the middle 1/3 or double-click on the whole image", "personally i never double click on webpages").
+const ACTUAL = 1.1;
 let loading = null;
 let busy = false;
 
@@ -77,11 +91,28 @@ async function show(frame) {
     const fadeFor = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
     let under = null;
     let text = null;
+    // An unseen copy of the caption, in the view's own type and width, measures the room each caption
+    // takes under its picture; it goes when the view does.
+    const probe = document.createElement('p');
+    probe.className = 'gallery-caption gallery-measure';
+    probe.setAttribute('aria-hidden', 'true');
+    document.body.append(probe);
+    const heights = new Map();
+    const captionRoom = (index, width) => {
+        const data = items[index];
+        if (!data?.caption) return 0;
+        const key = `${index}:${width}`;
+        if (!heights.has(key)) {
+            probe.innerHTML = data.caption;
+            heights.set(key, probe.getBoundingClientRect().height);
+        }
+        return CAPTION_GAP + heights.get(key);
+    };
 
     const pswp = new PhotoSwipe({
         dataSource: items,
         index: Math.max(0, frames.indexOf(frame)),
-        bgOpacity: 1,
+        bgOpacity: GROUND,
         loop: false,
         counter: false,
         zoom: false,
@@ -97,18 +128,20 @@ async function show(frame) {
         showHideAnimationType: 'fade',
         showAnimationDuration: fadeFor,
         hideAnimationDuration: fadeFor,
-        // No second level of zoom (2 Dec 2026, the owner: "we can remove the 2nd level of zoom"): a click
-        // on the picture closes the view, as a click beside it does, and a double tap does nothing. Two
-        // fingers on a touch screen still pinch the picture larger (zoomLevelsUpdate below).
-        imageClickAction: 'close',
+        // A click on the picture steps by its thirds or shows it at actual pixels (thirds() below); it never
+        // closes the view, a click on the ground beside it does. A double tap does nothing; two fingers on a
+        // touch screen still pinch the picture larger (zoomLevelsUpdate below).
+        imageClickAction: (point, e) => clicked(point, e),
         bgClickAction: 'close',
         doubleTapAction: false,
         // A tap on the picture on a touch screen shows the controls when they have faded and hides them
         // when they show (PhotoSwipe's own toggle, kept in step with the fade below).
         tapAction: () => (shown() ? fade(true) : wake()),
-        // No room is kept round the picture (2 Dec 2026, the owner: "Can we full screen it? captions can
-        // be on a semi transparent bar over the fullscreen image"): the controls and the bar lie over it.
-        padding: { top: 0, bottom: 0, left: 0, right: 0 },
+        // The margin, and under the picture the room its caption takes.
+        paddingFn: (viewport, data, index) => {
+            const side = viewport.x >= WIDE ? MARGIN : 0;
+            return { top: MARGIN, left: side, right: side, bottom: MARGIN + captionRoom(index, viewport.x) };
+        },
     });
 
     // A picture is as large as the window allows and never larger than its file's own pixels on this
@@ -131,18 +164,78 @@ async function show(frame) {
         const page = box ? Math.min(box.width / z.elementSize.x, box.height / z.elementSize.y) : 0;
         const fit = Math.min(room, Math.max(real, page));
         z.fit = z.initial = z.min = z.secondary = fit;
-        z.max = Math.max(1, fit);
+        z.max = Math.max(1, fit, real);
     });
     // Ctrl with the wheel (a trackpad's pinch) zooms nothing; PhotoSwipe already keeps it from the page.
     pswp.on('wheel', (e) => { if (e.originalEvent.ctrlKey) e.preventDefault(); });
-    // While a pinch has the picture larger than its room the bar is hidden: the root is `gallery--larger`
-    // (PhotoSwipe's own `pswp--zoomed-in` needs a second level, and there is none).
-    const larger = () => {
+    // While the picture is larger than at rest (actual pixels, or a pinch) its caption is hidden and there are
+    // no thirds: the root is `gallery--larger` (PhotoSwipe's own `pswp--zoomed-in` needs a second level).
+    const isLarger = () => {
         const slide = pswp.currSlide;
-        pswp.element?.classList.toggle('gallery--larger', Boolean(slide) && slide.currZoomLevel > slide.zoomLevels.initial * 1.001);
+        return Boolean(slide) && slide.currZoomLevel > slide.zoomLevels.initial * 1.001;
+    };
+    const larger = () => {
+        pswp.element?.classList.toggle('gallery--larger', isLarger());
+        if (isLarger()) aim(null);
+        lay();
     };
     pswp.on('zoomPanUpdate', larger);
     pswp.on('change', larger);
+
+    // The picture's box on screen, and from it the caption's place (CAPTION_GAP under the picture at rest)
+    // and the chevrons' (on the picture's left and right edges, in the middle of its height), as custom
+    // properties on the root that client/site.css places them by.
+    const box = () => {
+        const slide = pswp.currSlide;
+        const at = slide?.container?.getBoundingClientRect();
+        if (!at) return null;
+        const width = slide.width * slide.currZoomLevel;
+        const height = slide.height * slide.currZoomLevel;
+        return { left: at.left, top: at.top, right: at.left + width, bottom: at.top + height, width, height };
+    };
+    const lay = () => {
+        const b = box();
+        const root = pswp.element;
+        if (!b || !root || isLarger()) return;
+        root.style.setProperty('--gallery-left', `${b.left}px`);
+        root.style.setProperty('--gallery-right', `${b.right}px`);
+        root.style.setProperty('--gallery-middle', `${(b.top + b.bottom) / 2}px`);
+        root.style.setProperty('--gallery-under', `${b.bottom + CAPTION_GAP}px`);
+    };
+
+    // The thirds (2 Dec 2026, the owner: "let's widen the arrow hit areas to like 1/3 of the image"), where
+    // the device can hover: the picture's left third steps back, its right third on, each showing its
+    // chevron and the pointer while it is pointed at; the middle (and a side with nothing to step to) is
+    // the click for actual pixels. No thirds while the picture is larger than at rest.
+    const hover = matchMedia('(hover: hover)');
+    const thirdAt = (x, y) => {
+        const b = box();
+        if (!b || isLarger() || x < b.left || x > b.right || y < b.top || y > b.bottom) return null;
+        const t = (x - b.left) / b.width;
+        if (t < 1 / 3 && pswp.currIndex > 0) return 'prev';
+        if (t > 2 / 3 && pswp.currIndex < items.length - 1) return 'next';
+        return 'middle';
+    };
+    const aim = (third) => {
+        const root = pswp.element;
+        if (!root) return;
+        root.classList.toggle('gallery--at-prev', third === 'prev');
+        root.classList.toggle('gallery--at-next', third === 'next');
+    };
+    const actual = () => {
+        const slide = pswp.currSlide;
+        const real = 1 / (window.devicePixelRatio || 1);
+        return slide && real >= slide.zoomLevels.initial * ACTUAL ? real : 0;
+    };
+    const clicked = (point) => {
+        const slide = pswp.currSlide;
+        if (!slide) return;
+        if (isLarger()) { slide.zoomTo(slide.zoomLevels.initial, point, fadeFor ? pswp.options.zoomAnimationDuration : 0); return; }
+        const third = hover.matches ? thirdAt(point.x, point.y) : 'middle';
+        if (third === 'prev') pswp.prev();
+        else if (third === 'next') pswp.next();
+        else if (actual()) slide.zoomTo(actual(), point, fadeFor ? pswp.options.zoomAnimationDuration : 0);
+    };
 
     // The bar over the picture's lower edge holds its caption, and there is no bar without one (2 Dec
     // 2026, the owner: "let's take the dots off the image detail view"; the page's dots stay).
@@ -151,6 +244,7 @@ async function show(frame) {
         if (!under || !data) return;
         text.innerHTML = data.caption;
         under.hidden = !data.caption;
+        lay();
     };
 
     pswp.on('uiRegister', () => {
@@ -203,7 +297,8 @@ async function show(frame) {
         cancelAnimationFrame(tick);
         tick = requestAnimationFrame(() => { if (pswp.opener.isOpen && !pswp.isDestroying) pswp.updateSize(true); });
     };
-    pswp.on('openingAnimationEnd', () => pswp.updateSize(true));
+    pswp.on('openingAnimationEnd', () => { pswp.updateSize(true); lay(); });
+    pswp.on('resize', lay);
     window.addEventListener('resize', relayout);
     pswp.on('close', () => {
         window.removeEventListener('resize', relayout);
@@ -233,6 +328,7 @@ async function show(frame) {
         idle = setTimeout(fade, IDLE);
     };
     const moved = (e) => {
+        if (e.pointerType === 'mouse' && hover.matches) aim(thirdAt(e.clientX, e.clientY));
         if (e.clientX === lastX && e.clientY === lastY) return;
         lastX = e.clientX;
         lastY = e.clientY;
@@ -243,11 +339,13 @@ async function show(frame) {
     pswp.on('bindEvents', () => {
         pswp.element.addEventListener('pointermove', moved);
         pswp.element.addEventListener('pointerdown', pressed);
+        pswp.element.addEventListener('pointerleave', () => aim(null));
         pswp.element.addEventListener('wheel', wake, { passive: true });
         pswp.element.addEventListener('focusin', (e) => { if (e.target.matches?.(':focus-visible')) wake(); });
     });
     window.addEventListener('keydown', wake);
     pswp.on('change', wake);
+    pswp.on('change', () => aim(Number.isNaN(lastX) || !hover.matches ? null : thirdAt(lastX, lastY)));
     pswp.on('openingAnimationEnd', wake);
     pswp.on('close', () => {
         clearTimeout(idle);
@@ -289,6 +387,7 @@ async function show(frame) {
     pswp.on('destroy', () => {
         window.removeEventListener('keydown', hold, true);
         html.classList.remove('gallery-open', 'gallery-gutter');
+        probe.remove();
         if (!html.classList.length) html.removeAttribute('class');
         // What had keyboard focus gets it back. As a rule nothing had (a click on a picture takes it
         // from whatever had it), and then the Tab key should go on from the picture the page now

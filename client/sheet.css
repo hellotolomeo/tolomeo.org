@@ -43,7 +43,7 @@ html {
 
 @media (scripting: enabled) {
   .sheet picture {
-    cursor: zoom-in;
+    cursor: pointer;
   }
 }
 
