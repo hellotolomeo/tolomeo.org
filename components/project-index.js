@@ -36,6 +36,9 @@ class ProjectIndex extends BaseComponent {
     // True from a scroll this script made until the pointer next really moves: meanwhile the content that passes under a
     // pointer standing still (Chromium sends mouseover for it) does not take the highlight.
     held = false;
+    // Where the last pointermove in the index was: a move to the same place is none.
+    lastX = NaN;
+    lastY = NaN;
 
     connectedCallback() {
         this.addEventListener('click', e => this.click(e), { signal: this.signal });
@@ -51,15 +54,19 @@ class ProjectIndex extends BaseComponent {
             if (!this.held) this.point(e.target);
         }, { signal: this.signal });
         // Only a real movement of the pointer starts a rest (Chromium sends no pointermove when the content moves under it),
-        // and not a finger: a touch screen never glides.
+        // and not a finger: a touch screen never glides. A pointermove at the position of the last one the index saw is no
+        // movement: a guard, from knowledge and not seen, for an engine that sends moves of its own after a scroll (WebKit is
+        // said to). The position is forgotten when the pointer leaves the index, so coming back to the same spot counts.
         this.addEventListener('pointermove', (e) => {
             if (e.pointerType === 'touch') return;
+            if (e.clientX === this.lastX && e.clientY === this.lastY) return;
+            [this.lastX, this.lastY] = [e.clientX, e.clientY];
             if (this.held) { this.held = false; this.point(e.target); }
             const at = placeOf(e.target);
             if (at !== this.restAt) this.restOn(at, () => this.under === at.slice(at.indexOf(':') + 1));
         }, { signal: this.signal });
         this.addEventListener('wheel', () => { this.held = false; }, { passive: true, signal: this.signal });
-        this.addEventListener('mouseleave', () => { this.under = ''; this.unrest(); this.pointAt(''); this.column = null; }, { signal: this.signal });
+        this.addEventListener('mouseleave', () => { this.under = ''; this.lastX = this.lastY = NaN; this.unrest(); this.pointAt(''); this.column = null; }, { signal: this.signal });
         this.addEventListener('mouseover', e => { this.column = e.target.closest?.('project-index > section') ?? null; }, { signal: this.signal });
         window.addEventListener('keydown', e => this.key(e), { signal: this.signal });
         // Focus in a row or a cell highlights it; focus that lands on one of the two columns themselves (a key, a click on

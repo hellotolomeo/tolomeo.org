@@ -2090,6 +2090,29 @@ try {
                 }
                 if (seen !== listed.length) tabbed.push(`${which}: ${seen} of ${listed.length} reached by Tab`);
             }
+            // A pointermove that is no movement (at the position of the last one) starts no glide: a guard for an engine that sends
+            // moves of its own after a scroll (WebKit is said to; not seen). At 800 × 600 the pointer rests on the list's second
+            // row, the list is then moved under it (another row comes under the pointer, its thumbnail out of view), and the
+            // browser is sent a trusted move to the very same position (through the DevTools protocol), then one 1px away: the
+            // first glides nothing, the second glides the grid to the new row's thumbnail.
+            await open(800, 600);
+            const cdp = await ctx.newCDPSession(p);
+            await set((await cols()).gridMax, 0);
+            const firstRow = await p.evaluate(() => { const r = document.querySelectorAll('project-index .row')[1].getBoundingClientRect(); return { x: Math.round(r.left + 4), y: Math.round(r.top + r.height / 2) }; });
+            await p.mouse.move(firstRow.x, firstRow.y, { steps: 2 });
+            await p.waitForFunction(() => document.querySelector('project-index .scroll').scrollTop === 0, null, { timeout: 5000 }).catch(() => {});
+            await quiet();
+            await set((await cols()).gridMax, 46);
+            const movedUnder = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-slug]')?.dataset.slug, [firstRow.x, firstRow.y]);
+            const hiddenUnder = !(await where(movedUnder, 'cell')).seen;
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: firstRow.x, y: firstRow.y });
+            await quiet();
+            const sameSpot = await scrolled();
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: firstRow.x + 1, y: firstRow.y });
+            await p.waitForFunction((s) => { const sc = document.querySelector('project-index .scroll'); const b = document.querySelector(`#cell-${CSS.escape(s)} .box`).getBoundingClientRect(); const v = sc.getBoundingClientRect(); return b.top >= v.top - 0.5 && b.bottom <= v.top + sc.clientHeight + 0.5; }, movedUnder, { timeout: 5000 }).catch(() => {});
+            const movedOn = (await where(movedUnder, 'cell')).seen;
+            await cdp.detach();
+            const sameOk = hiddenUnder && sameSpot.length === 0 && movedOn;
             // Reduced motion: the glide arrives at once (its scroll events all at the place it ends).
             await open(1366, 710, 'reduce');
             const farR = await p.evaluate(() => { const sc = document.querySelector('project-index .scroll').getBoundingClientRect(); const list = document.querySelector('project-index .rows').getBoundingClientRect(); return [...document.querySelectorAll('project-index .row')].find(r => { const b = r.getBoundingClientRect(); const box = document.querySelector(`#cell-${CSS.escape(r.dataset.slug)} .box`)?.getBoundingClientRect(); return b.bottom < list.bottom && box && box.top > sc.bottom + 300; })?.dataset.slug; });
@@ -2153,6 +2176,8 @@ try {
                 parkedOk, JSON.stringify({ parked, moved, under, want: order.at(-1) }));
             check(`6. Tab through every thumbnail with the pointer parked over the grid, and through every title with it parked over the list: each time the highlight is on the focused project alone and its row (or thumbnail) comes wholly into view, though the browser's own scroll to the focused element moves content under the still pointer (800 × 600)`,
                 tabbed.length === 0, tabbed.slice(0, 4).join(' | '));
+            check('6. a pointermove at the position of the last one starts no glide, one 1px away does (after the list moved under the still pointer; trusted moves sent through the DevTools protocol; 800 × 600)',
+                sameOk, JSON.stringify({ movedUnder, hiddenUnder, sameSpot, movedOn }));
             check('6. under prefers-reduced-motion: reduce the column arrives at once, without a glide', reducedOk, JSON.stringify({ farR, jumps: jumps.map(s => s[1]) }));
             if (!filterTried) check(`6. a filter while a rest is pending: ok (with "${tagA}" the rested row did not stay under the pointer with its thumbnail out of view; the check was skipped)`, errors.length === 0, JSON.stringify({ pending, hiddenAfter, errors }));
             else check('6. a filter turned on while a rest is pending (its row still under the pointer, its thumbnail out of view) scrolls nothing and throws nothing', filterOk && errors.length === 0, JSON.stringify({ filtered, errors }));
