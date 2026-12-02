@@ -269,7 +269,7 @@ project-slides .frame {
   display: none;
 }
 
-.pswp--zoomed-in .gallery-under {
+.gallery--larger .gallery-under {
   visibility: hidden;
 }
 
@@ -287,14 +287,6 @@ project-slides .frame {
 .gallery-under .dots {
   width: 100%;
   pointer-events: auto;
-}
-
-.gallery-under .dot::before {
-  background: #777;
-}
-
-.gallery-under .dot[aria-current="true"]::before {
-  background: #333;
 }
 
 .gallery-caption {

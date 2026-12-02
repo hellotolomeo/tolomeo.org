@@ -358,11 +358,13 @@ const slideSizesPx = (sizes, vw, vh) => {
     return NaN;
 };
 // The full view (client/gallery.js, PhotoSwipe's core): the browser's window (never the whole screen), the picture as large as it
-// allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with the dots (a 24px row, 8px
+// allows with no room kept round it; over its lower edge a bar of the ground colour at 0.65 with the dots (a 24px row, 8px
 // from the bar's top) and the caption under them (4px), 14px from the bottom, 24px from the sides (2 Dec 2026, the owner: "the
-// caption bar needs to be .65 opacity and text color #444"; on the bar the dots are #777, the current one #333); the caption's widest,
-// and what it shows, read in the page.
-const VIEW = { wide: 900, bar: 'rgba(242, 242, 242, 0.65)', ink: 'rgb(68, 68, 68)', dot: 'rgb(119, 119, 119)', here: 'rgb(51, 51, 51)', top: 8, bottom: 14, side: 24, gap: 4, caption: 560 };
+// caption bar needs to be .65 opacity and text color #444"; and of the dots on it: "dots should be the same pink/purple on image
+// detail view": the page's --thumb, the current one --link); the caption's widest, and what it shows, read in the page. It fades
+// in and out in `fade` ms at its final size and place (the owner: "i'm not sure I like the image slide from where it is to "full
+// screen""; the site's 0.2s).
+const VIEW = { wide: 900, bar: 'rgba(242, 242, 242, 0.65)', ink: 'rgb(68, 68, 68)', dot: 'rgb(204, 171, 189)', here: 'rgb(153, 86, 122)', top: 8, bottom: 14, side: 24, gap: 4, caption: 560, fade: 200 };
 const fullView = () => {
     const root = document.querySelector('.pswp');
     const a = document.activeElement;
@@ -420,7 +422,7 @@ const viewRest = (page) => page.waitForFunction(() => {
 const viewGone = (page) => page.waitForFunction(() => !document.querySelector('.pswp'), null, { timeout: 5000 }).then(() => true, () => false);
 // What is off in the full view's picture and its bar, or '': the picture as large as the window allows (the side that limits it
 // on the window's edge, never more), in its middle, no room kept for anything; a bar across the window's lower edge over it,
-// the ground colour at 0.8, with the dots at its top and the caption under them (or alone), in the caption's type and colour,
+// the ground colour at 0.65, with the dots at its top and the caption under them (or alone), in the caption's type and colour,
 // the page's own caption word for word, at most 560px wide; no bar for one picture without a caption.
 const viewOff = (v, want) => {
     const off = [];
@@ -3235,7 +3237,7 @@ try {
             const opened = await page.evaluate(fullView);
             const link = await page.evaluate(() => { const i = document.createElement('i'); i.style.color = 'var(--link)'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; });
             const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-            check(`3. one click on a photo opens it in the full view at once, filling the window and not the whole screen (nothing is the fullscreen element), over the page and appended to <body>: the photo that was clicked, whole, as large as the window allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with its dots and under them its caption, in the caption's type and colour; on the page's ground colour, opaque; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
+            check(`3. one click on a photo opens it in the full view at once, filling the window and not the whole screen (nothing is the fullscreen element), over the page and appended to <body>: the photo that was clicked, whole, as large as the window allows with no room kept round it; over its lower edge a bar of the ground colour at 0.65 with its dots, in the page's colours, and under them its caption, in the caption's type and #444; on the page's ground colour, opaque; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
                 !opened.full && opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} 1` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ full: opened.full, open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
             // Over the picture they must read on white and on black: the look of the chevrons on the page's photo (2 Dec 2026).
             const ink = await page.evaluate(() => getComputedStyle(document.body).color);
@@ -3306,14 +3308,15 @@ try {
             // Every way to close it: Escape, the close button, a click beside the picture. Each time on photo 3, which the
             // page's set is then on; the page where it was; Tab goes on from that photo, not from the top of the page.
             const closes = [];
-            for (const how of ['Escape', 'the close button', 'a click beside the picture']) {
+            for (const how of ['Escape', 'the close button', 'a click beside the picture', 'a click on the picture']) {
                 if (!(await page.evaluate(fullView)).open) { await page.click(`${top} .current .frame`); await viewRest(page); }
                 await page.click('.gallery-under .dot:nth-child(3)');
                 await viewRest(page);
                 const was = await page.evaluate(fullView);
                 if (how === 'Escape') await page.keyboard.press('Escape');
                 else if (how === 'the close button') await page.click('.pswp__button--close');
-                else await page.mouse.click(Math.max(5, was.img.left / 2), was.img.top + was.img.height / 2);
+                else if (how === 'a click beside the picture') await page.mouse.click(Math.max(5, was.img.left / 2), was.img.top + was.img.height / 2);
+                else await page.mouse.click(was.img.left + was.img.width / 2, was.img.top + was.img.height / 3);
                 const gone = await viewGone(page);
                 const screenLeft = await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 }).then(() => true, () => false);
                 const after = await page.evaluate(fullView);
@@ -3322,8 +3325,9 @@ try {
                 const tabbed = await page.evaluate(() => (document.activeElement?.closest('project-slides:first-of-type .slide.current') ? 'that photo\'s chevron' : document.activeElement?.closest('.project-head') ? 'the header' : document.activeElement?.localName));
                 if (was.full || !screenLeft || !gone || after.page !== 2 || shown !== 2 || after.y !== was.y || tabbed !== 'that photo\'s chevron') closes.push(`${how}: ${was.full ? 'on the whole screen' : 'in the window'}, ${screenLeft ? 'nothing fullscreen after' : 'something fullscreen after'}, ${gone ? 'closed' : 'still open'}, the set on photo ${after.page + 1} (${shown + 1} shown), at ${after.y}, Tab to ${tabbed}`);
                 await page.keyboard.press('Shift+Tab');
+                if (!gone) { await page.keyboard.press('Escape'); await viewGone(page); }
             }
-            check('3. Escape, the close button and a click beside the picture each close the full view, which filled the window and not the screen, into the photo it showed, nothing fullscreen after: the page\'s set is on that photo, the page where it was, and Tab goes on from that photo, not from the top of the page', closes.length === 0, closes.join(' | '));
+            check('3. Escape, the close button, a click beside the picture and a click on the picture each close the full view, which filled the window and not the screen, into the photo it showed, nothing fullscreen after: the page\'s set is on that photo, the page where it was, and Tab goes on from that photo, not from the top of the page', closes.length === 0, closes.join(' | '));
             // The full view never asks for the whole screen (2 Dec 2026, the owner: "not full screen mac, just make it fill the
             // browser window"; it asked for it on opening, from round 3 of that day until this): every call of requestFullscreen()
             // is counted in the page, and the full view is opened, stepped and closed.
@@ -3351,6 +3355,57 @@ try {
                 check('3. the full view asks for no fullscreen and none is on: it fills the window, as large as the window allows, opened, stepped and closed without a call of requestFullscreen() and with no error',
                     v.open === 1 && !v.full && viewOff(v, want[0]) === '' && gone && after.asked === 0 && !after.full && errors.length === 0, JSON.stringify({ open: v.open, full: v.full, off: viewOff(v, want[0]), gone, after, errors }));
             }
+            // The full view fades in and out at its final size and place (2 Dec 2026, the owner, of the picture travelling out of
+            // the page's photo while it grew: "it translates in a sort of genie kinda way. is that better than just popping it up?"):
+            // every frame of the opening and of the closing is read in the page. From the first frame in which the view shows
+            // (its root's opacity over 0.01), the picture's box is its final one (within 1px; the page's own file stands in for
+            // the sharper one until it loads), and only the opacity changes; the opening ends within VIEW.fade ms of its first
+            // shown frame (and one frame), the closing within that of the click, both through frames between 0.05 and 0.95.
+            // Under reduced motion neither fades: no frame of either is between.
+            {
+                const faded = [];
+                for (const reducedMotion of ['no-preference', 'reduce']) {
+                    const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, reducedMotion });
+                    const p = await ctx.newPage();
+                    await p.goto(`${base}/projects/${many.data.slug}/`);
+                    await slidesReady(p);
+                    await p.hover(`${top} .current .frame`);
+                    await p.waitForFunction(() => document.querySelector('link[href="/lib/vendor/photoswipe.css"]'), null, { timeout: 5000 }).catch(() => {});
+                    await p.evaluate(() => {
+                        window.__frames = [];
+                        const tick = () => {
+                            const root = document.querySelector('.pswp');
+                            const img = root && [...root.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop();
+                            const b = img?.getBoundingClientRect();
+                            window.__frames.push({ t: performance.now(), open: Boolean(root), opacity: root ? Number(getComputedStyle(root).opacity) : 0, box: b ? [b.left, b.top, b.width, b.height] : null });
+                            requestAnimationFrame(tick);
+                        };
+                        requestAnimationFrame(tick);
+                    });
+                    const frames = () => p.evaluate(() => window.__frames.splice(0));
+                    await p.click(`${top} .current .frame`);
+                    await viewRest(p);
+                    await p.waitForTimeout(150);
+                    const opening = (await frames()).filter(f => f.open);
+                    const end = opening.at(-1)?.box;
+                    const t0 = await p.evaluate(() => performance.now());
+                    await p.mouse.click(683, 300);
+                    const gone = await viewGone(p);
+                    await p.waitForTimeout(100);
+                    const closing = (await frames()).filter(f => f.t >= t0);
+                    await ctx.close();
+                    const how = reducedMotion === 'reduce' ? 'under reduced motion' : '';
+                    const moved = (list) => list.filter(f => f.open && f.opacity > 0.01 && (!f.box || !end || f.box.some((v, i) => Math.abs(v - end[i]) > 1)));
+                    const between = (list) => list.filter(f => f.open && f.opacity > 0.05 && f.opacity < 0.95).length;
+                    const shown = opening.filter(f => f.opacity > 0.01);
+                    const done = opening.find(f => f.opacity >= 0.999);
+                    const shut = closing.find(f => !f.open);
+                    const said = `${how} opening: ${between(opening)} frames fading, ${moved(opening).length} off the final box ${JSON.stringify(moved(opening)[0] ?? null)}, ${done && shown[0] ? Math.round(done.t - shown[0].t) : '?'}ms; closing: ${gone ? 'closed' : 'still open'}, ${between(closing)} frames fading, ${moved(closing).length} off the box, ${shut ? Math.round(shut.t - t0) : '?'}ms`;
+                    if (!end || !shown.length || !done || moved(opening).length || moved(closing).length || !gone || !shut) faded.push(said);
+                    else if (reducedMotion === 'reduce' ? between(opening) + between(closing) > 0 : between(opening) < 3 || between(closing) < 3 || done.t - shown[0].t > VIEW.fade + 20 || shut.t - t0 > VIEW.fade + 120) faded.push(said);
+                }
+                check(`3. the full view fades in on opening and out on closing (here by a click on the picture) at its final size and place: from the first frame it shows, its picture's box is its final one and only the opacity changes, in about ${VIEW.fade}ms either way; under reduced motion it neither fades nor moves (${many.data.slug}, 1366 × 710)`, faded.length === 0, faded.join(' | '));
+            }
             // The window changes size while the full view opens (2 Dec 2026, the owner, in a real browser whose switch to the whole
             // screen, asked for on opening until round 5, landed inside the opening: "the image opens large but off center ... and the
             // proceeding image is partially in the frame"; a window resized or a phone turned does the same). The race is made here by
@@ -3370,9 +3425,9 @@ try {
                     await p.waitForFunction(() => document.querySelector('link[href="/lib/vendor/photoswipe.css"]'), null, { timeout: 5000 }).catch(() => {});
                     await p.click(`${top} .current .frame`);
                     await p.waitForSelector('.pswp');
-                    if (when === 'after') await p.waitForTimeout(360);
+                    if (when === 'after') await p.waitForFunction(() => { const r = document.querySelector('.pswp'); return r && getComputedStyle(r).opacity === '1'; }, null, { timeout: 3000, polling: 'raf' }).catch(() => {});
                     if (when === 'rest') await viewRest(p);
-                    const opening = await p.evaluate(() => Boolean(document.querySelector('.pswp--animating, .pswp .pswp__img--placeholder')) || !document.querySelector('.pswp--ui-visible'));
+                    const opening = await p.evaluate(() => Number(getComputedStyle(document.querySelector('.pswp')).opacity) < 1 || Boolean(document.querySelector('.pswp--animating, .pswp .pswp__img--placeholder')));
                     await p.setViewportSize(size);
                     await viewRest(p);
                     const v = await p.evaluate(() => {
@@ -3469,7 +3524,7 @@ try {
                 await p.waitForTimeout(IDLE_TRY + 600);
                 const focused = await p.evaluate(() => document.activeElement?.matches('.gallery-under .dot:focus-visible') ?? false);
                 if (focused && !(await look()).shown) fadeOff.push('faded while a dot had keyboard focus');
-                // A press (the last: its click zooms in), then zoomed in the bar is hidden.
+                // A press (the last: the click it ends in closes the view).
                 await p.evaluate(() => document.activeElement?.blur());
                 await faded('before a press');
                 await p.mouse.move(683, 300);
@@ -3481,9 +3536,6 @@ try {
                 const down = await settled(true);
                 await p.mouse.up();
                 if (!down) fadeOff.push('a press did not bring them back');
-                await p.waitForFunction(() => document.querySelector('.pswp--zoomed-in'), null, { timeout: 3000 }).catch(() => {});
-                const zoomedBar = await p.evaluate(() => getComputedStyle(document.querySelector('.gallery-under')).visibility);
-                if (zoomedBar !== 'hidden') fadeOff.push(`zoomed in, the bar is ${zoomedBar}`);
                 await ctx.close();
                 // Under reduced motion they go at once.
                 const rctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, reducedMotion: 'reduce' });
@@ -3496,7 +3548,7 @@ try {
                 const reduced = await rp.evaluate(() => getComputedStyle(document.querySelector('.pswp__top-bar')).transitionDuration);
                 await rctx.close();
                 if (!/^0s(, 0s)*$/.test(reduced)) fadeOff.push(`under reduced motion the fade takes ${reduced}`);
-                check(`3. the full view's controls (the bar, the close button, the arrows) show on opening and fade after the idle time without interaction (here ${IDLE_TRY}ms, served as the page carries GALLERY_IDLE), not before; faded they take no click; a real movement of the pointer (not an event at an unchanged place), a key, the wheel, a step to another photo, keyboard focus and a press bring them back; they do not fade while the pointer rests on the close button or the bar, nor while a dot has keyboard focus; zoomed in the bar is hidden; under reduced motion they go at once`,
+                check(`3. the full view's controls (the bar, the close button, the arrows) show on opening and fade after the idle time without interaction (here ${IDLE_TRY}ms, served as the page carries GALLERY_IDLE), not before; faded they take no click; a real movement of the pointer (not an event at an unchanged place), a key, the wheel, a step to another photo, keyboard focus and a press bring them back; they do not fade while the pointer rests on the close button or the bar, nor while a dot has keyboard focus; under reduced motion they go at once`,
                     fadeOff.length === 0, fadeOff.join(' | '));
             }
             // What had keyboard focus when the full view opened has it again when it closes. Opened by a click from a script:
@@ -3546,7 +3598,10 @@ try {
         }
         // A picture is shown larger than its file where the window has the room (the owner, 2 Dec 2026: "it's ok to go
         // bigger than native image size"): the photo whose original is the narrowest, at 1920 × 1080, fills its room like
-        // any other; and a click on it zooms further, past its file's pixels.
+        // any other. And there is no second level of zoom (the owner, the same day: "we can remove the 2nd level of zoom"):
+        // with a mouse nothing makes it larger, neither the Z key nor ctrl with the wheel (a trackpad's pinch), the cursor
+        // over it is zoom-out, and a click on it, or a double click, closes the full view into its photo, every frame of it
+        // no larger than at rest.
         {
             const manifest = JSON.parse(readFileSync(join(dist, 'images/manifest.json'), 'utf8')).entries;
             const picOf = (p, im) => { let v = String(im.image).trim().replace(/^\/?images\//, ''); if (!v.includes('/')) v = `projects/${p.data.slug}/${v}`; return manifest[v] ?? null; };
@@ -3570,14 +3625,39 @@ try {
                 await viewRest(page);
                 const v = await page.evaluate(fullView);
                 const off = viewOff(v, want[i]);
-                await page.mouse.click(v.img.left + v.img.width / 2, v.img.top + v.img.height / 2);
-                await page.waitForFunction((w) => { const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); return img && img.getBoundingClientRect().width > w * 1.5; }, v.img.width, { timeout: 5000 }).catch(() => {});
+                const mid = { x: v.img.left + v.img.width / 2, y: v.img.top + v.img.height / 2 };
+                const width = () => page.evaluate(() => [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop()?.getBoundingClientRect().width ?? 0);
+                const cursor = await page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, mid);
+                await page.mouse.move(mid.x, mid.y);
+                await page.keyboard.press('z');
+                await page.waitForTimeout(500);
+                const byZ = await width();
+                await page.keyboard.down('Control');
+                await page.mouse.wheel(0, -400);
+                await page.keyboard.up('Control');
+                await page.waitForTimeout(500);
+                const byWheel = await width();
+                const pageZoom = await page.evaluate(() => visualViewport.scale);
+                await page.evaluate(() => {
+                    window.__widest = 0;
+                    const tick = () => { const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); if (img) window.__widest = Math.max(window.__widest, img.getBoundingClientRect().width); if (document.querySelector('.pswp')) requestAnimationFrame(tick); };
+                    requestAnimationFrame(tick);
+                });
+                await page.mouse.dblclick(mid.x, mid.y);
+                const dblGone = await viewGone(page);
                 await page.waitForTimeout(400);
-                const zoomed = await page.evaluate(() => [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop()?.getBoundingClientRect().width ?? 0);
-                await page.keyboard.press('Escape');
-                await viewGone(page);
-                check(`3. a picture whose file is smaller than its room fills the room in the full view all the same, and a click zooms further, past its file's pixels (${small.p.data.slug}, an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080, then ${Math.round(zoomed)}px)`,
-                    off === '' && v.img.width > small.pic.width + 1 && zoomed > v.img.width * 1.5 && zoomed > small.pic.width * 1.5, off);
+                const afterDbl = await page.evaluate(() => ({ open: document.querySelectorAll('.pswp').length, widest: window.__widest }));
+                if (afterDbl.open) { await page.keyboard.press('Escape'); await viewGone(page); }
+                await page.click(`project-slides:nth-of-type(${n + 1}) .current .frame`);
+                await viewRest(page);
+                await page.mouse.click(mid.x, mid.y);
+                const clickGone = await viewGone(page);
+                if (!clickGone) { await page.keyboard.press('Escape'); await viewGone(page); }
+                const at = await page.evaluate((n) => document.querySelectorAll('project-slides')[n].state?.index ?? 0, n);
+                const said = `${off} ${small.p.data.slug}: an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080; the cursor ${cursor}; after Z ${Math.round(byZ)}px, after ctrl + wheel ${Math.round(byWheel)}px (the page at ${pageZoom}); a double click ${dblGone ? 'closed it' : 'left it open'}, ${afterDbl.open} open after, at most ${Math.round(afterDbl.widest)}px wide; a click ${clickGone ? 'closed it' : 'left it open'}, the page's set on photo ${at + 1}`;
+                check(`3. a picture whose file is smaller than its room fills the room in the full view all the same; with a mouse nothing zooms it further (the Z key, ctrl with the wheel, a double click), the cursor over it is zoom-out, and a click or a double click on it closes the full view into its photo (${small.p.data.slug}, an original ${small.pic.width}px wide, shown ${Math.round(v.img?.width ?? 0)}px wide at 1920 × 1080)`,
+                    off === '' && v.img.width > small.pic.width + 1 && cursor === 'zoom-out' && Math.abs(byZ - v.img.width) <= 1 && Math.abs(byWheel - v.img.width) <= 1 && pageZoom === 1
+                    && dblGone && afterDbl.open === 0 && afterDbl.widest <= v.img.width + 1 && clickGone && at === i, said);
             }
         }
         if (single) {
@@ -7783,6 +7863,36 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 await page.keyboard.press('Escape');
                 await viewGone(page);
                 check('3. on a touch screen a tap on the picture in the full view fades the controls when they show and shows them when they have faded', was === true && hid && back, JSON.stringify({ was, hid, back }));
+            }
+            // No second level of zoom (2 Dec 2026, the owner: "we can remove the 2nd level of zoom"), but on a touch screen two
+            // fingers still pinch the picture larger, the one way to look closer on a phone, and while it is larger the bar is
+            // hidden; a double tap zooms nothing.
+            {
+                await page.touchscreen.tap(box.x, box.y);
+                await viewRest(page);
+                const cdp2 = await context.newCDPSession(page);
+                const read = () => page.evaluate(() => {
+                    const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop();
+                    const bar = document.querySelector('.gallery-under');
+                    return { open: document.querySelectorAll('.pswp').length, width: img ? img.getBoundingClientRect().width : 0, bar: bar ? getComputedStyle(bar).visibility : '' };
+                });
+                const atRest = await read();
+                const c = { x: 195, y: 422 };
+                for (let k = 0; k < 2; k++) {
+                    await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [c] });
+                    await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                    await page.waitForTimeout(80);
+                }
+                await page.waitForTimeout(700);
+                const doubled = await read();
+                await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x - 20, y: c.y, id: 1 }, { x: c.x + 20, y: c.y, id: 2 }] });
+                for (let k = 1; k <= 10; k++) await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x - 20 - 10 * k, y: c.y, id: 1 }, { x: c.x + 20 + 10 * k, y: c.y, id: 2 }] });
+                await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await page.waitForTimeout(700);
+                const pinched = await read();
+                await page.keyboard.press('Escape');
+                await viewGone(page);
+                check('3. on a touch screen in the full view a double tap zooms nothing, and two fingers pinch the picture larger, the bar hidden while it is', atRest.open === 1 && atRest.bar === 'visible' && doubled.open === 1 && Math.abs(doubled.width - atRest.width) <= 1 && pinched.open === 1 && pinched.width > atRest.width * 1.5 && pinched.bar === 'hidden', JSON.stringify({ atRest, doubled, pinched }));
             }
         }
         // A swipe on the page's photo (2 Dec 2026): sideways it steps to the next photo when the finger lifts, and back; the page

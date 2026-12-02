@@ -14,6 +14,11 @@ const HELD = new Set(['PageUp', 'PageDown', 'Home', 'End', ' ']);
 // How long (ms) the controls stay without interaction before they fade: GALLERY_IDLE of site.config.js,
 // printed by the server on this script's own tag.
 const IDLE = Number(document.querySelector('script[src$="/client/gallery.js"]')?.dataset.idle) || 3000;
+// How long (ms) the full view takes to fade in when it opens and out when it closes, at its final size and
+// place (2 Dec 2026, the owner, of the picture travelling out of the page's photo: "it translates in a sort
+// of genie kinda way. is that better than just popping it up?"): the site's 0.2s. 0 pops it up and away;
+// PhotoSwipe also pops at 50 or less. Under prefers-reduced-motion it pops.
+const FADE = 200;
 let loading = null;
 let busy = false;
 
@@ -50,6 +55,8 @@ function item(frame) {
         width,
         height,
         alt: img.alt,
+        // The file the page already shows: the full view fades in with it (PhotoSwipe waits for it to be
+        // decoded) and shows it, stretched, until the sharper file has loaded.
         msrc: img.complete && img.naturalWidth ? img.currentSrc : undefined,
         caption: caption ? caption.innerHTML : '',
         // The dialog is named in the owner's words: the picture's description, or else its caption.
@@ -94,6 +101,7 @@ async function show(frame) {
     const frames = set ? [...set.querySelectorAll('.frame')] : [frame];
     const items = frames.map(item);
     const several = items.length > 1;
+    const fadeFor = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
     let under = null;
     let row = null;
     let text = null;
@@ -113,6 +121,16 @@ async function show(frame) {
         arrowPrevSVG: PREV,
         arrowNextSVG: NEXT,
         mainClass: 'gallery',
+        // It fades in and out where it is; nothing travels from or to the page's photo.
+        showHideAnimationType: 'fade',
+        showAnimationDuration: fadeFor,
+        hideAnimationDuration: fadeFor,
+        // No second level of zoom (2 Dec 2026, the owner: "we can remove the 2nd level of zoom"): a click
+        // on the picture closes the view, as a click beside it does, and a double tap does nothing. Two
+        // fingers on a touch screen still pinch the picture larger (zoomLevelsUpdate below).
+        imageClickAction: 'close',
+        bgClickAction: 'close',
+        doubleTapAction: false,
         // A tap on the picture on a touch screen shows the controls when they have faded and hides them
         // when they show (PhotoSwipe's own toggle, kept in step with the fade below).
         tapAction: () => (shown() ? fade(true) : wake()),
@@ -122,13 +140,24 @@ async function show(frame) {
     });
 
     // A picture fills its room at rest, also when its file is smaller (the owner, 2 Dec 2026: "it's
-    // ok to go bigger than native image size"); a click, a pinch or a double tap zooms further.
+    // ok to go bigger than native image size"). There is no second level: PhotoSwipe's own (its Z key)
+    // is the room itself, so it changes nothing. What is left is for a pinch on a touch screen, which may
+    // take the picture to four times its room, or to its file's own size where that is more.
     pswp.on('zoomLevelsUpdate', ({ zoomLevels: z }) => {
         const fit = Math.min(z.panAreaSize.x / z.elementSize.x, z.panAreaSize.y / z.elementSize.y);
-        z.fit = z.initial = z.min = fit;
-        z.secondary = Math.max(fit * 2, Math.min(1, fit * 3));
+        z.fit = z.initial = z.min = z.secondary = fit;
         z.max = Math.max(fit * 4, 1);
     });
+    // Ctrl with the wheel (a trackpad's pinch) zooms nothing; PhotoSwipe already keeps it from the page.
+    pswp.on('wheel', (e) => { if (e.originalEvent.ctrlKey) e.preventDefault(); });
+    // While a pinch has the picture larger than its room the bar is hidden: the root is `gallery--larger`
+    // (PhotoSwipe's own `pswp--zoomed-in` needs a second level, and there is none).
+    const larger = () => {
+        const slide = pswp.currSlide;
+        pswp.element?.classList.toggle('gallery--larger', Boolean(slide) && slide.currZoomLevel > slide.zoomLevels.initial * 1.001);
+    };
+    pswp.on('zoomPanUpdate', larger);
+    pswp.on('change', larger);
 
     // The bar over the picture's lower edge: the dots, then the caption; no bar with neither.
     const place = () => {
@@ -177,7 +206,7 @@ async function show(frame) {
         name();
         place();
         if (row) mark(row, pswp.currIndex);
-        // The page's set follows, so the full view closes into the photo the page then shows.
+        // The page's set follows, so that the page shows the photo last seen when the full view closes.
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
     });
 
