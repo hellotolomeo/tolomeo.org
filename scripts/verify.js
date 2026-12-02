@@ -4904,7 +4904,7 @@ try {
                             || at.words.line !== '24px' || at.words.middles.some(y => Math.abs(y - 12) > 1)) off.push(`the strip's words: ${JSON.stringify(at.words)}`);
                         for (const [name, col] of [['grid', at.grid], ['list', at.list]]) if (!near(col.top, under) || !near(col.bottom, at.window[1]) || col.over !== 'auto') off.push(`the ${name} scrolls (${col.over}) from ${col.top} to ${col.bottom}`);
                         if (!near(at.cell.top, under + 12) || !near(at.row.top, under + 9) || !near(at.list.all, Math.max(at.list.height, 9 + at.rows * 23 + 24))) off.push(`the first cell ${at.cell.top - under}px and the first row ${at.row.top - under}px under the strip; the list is ${at.list.all}px in all, its ${at.rows} rows and the 9px and 24px round them ${9 + at.rows * 23 + 24}px`);
-                        if (!near(at.grid.right, at.images.right + 8) || !near(at.list.right, at.section.right)) off.push(`the scrollers end at ${at.grid.right} and ${at.list.right}, for ${at.images.right + 8} and ${at.section.right}`);
+                        if (!near(at.grid.right, at.images.right + 24) || !near(at.list.right, at.section.right)) off.push(`the scrollers end at ${at.grid.right} and ${at.list.right}, for ${at.images.right + 24} and ${at.section.right}`);
                         if (at.grid.more <= 0 || !near(at.afterGrid.grid, at.grid.more) || at.afterGrid.list !== 0 || at.afterGrid.page !== 0 || !near(at.afterList.list, Math.max(0, at.list.more)) || !near(at.afterList.grid, at.grid.more) || at.afterList.page !== 0) off.push(`scrolling one column moved another, or the page: ${JSON.stringify([at.afterGrid.grid, at.afterGrid.list, at.afterGrid.page, at.afterList.grid, at.afterList.list, at.afterList.page])}`);
                         if (off.length) fills.push(`${width} × ${height}${lines ? `, a made-up intro of ${lines} line(s)` : ''}: ${off.join('; ')}`);
                     }
@@ -6679,6 +6679,13 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
     {
         const shown = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), ignoreDefaultArgs: ['--hide-scrollbars'] });
         const thumbRgb = [0xcc, 0xab, 0xbd];
+        // The bars answer over more than they draw (2 Dec 2026, the owner: "is it possible to make the hit area of the scroll
+        // bar "trough" or gutter or whatever it's called a bit wider? when i'm trying to click in the trough i end up going to a
+        // project detail by accidentally clicking on a thumbnail", and "maybe just some more neutral non-active padding around
+        // the scrollbar"): the grid's is 24px wide, its thumb drawn 8px wide from 8px to 16px into the gap; the list's is the
+        // 16px its rows leave free, its thumb drawn in the last 8px. Where the thumb is drawn, from the bar's left edge.
+        const BAR = [{ width: 24, from: 8 }, { width: 16, from: 8 }];
+        const DRAWN = 8;
         const open = async (b, width, height) => {
             const page = await b.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
             await page.goto(`${base}/`);
@@ -6699,6 +6706,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                     const r = s.getBoundingClientRect();
                     return { width: s.offsetWidth - s.clientWidth, left: r.left + s.clientLeft + s.clientWidth, right: r.right, top: r.top, bottom: r.bottom, at: s.scrollTop, max: s.scrollHeight - s.clientHeight, client: s.clientHeight, all: s.scrollHeight };
                 }),
+                gapEnd: q('project-index .index').getBoundingClientRect().left,
             };
         });
         // The thumb: the rows of pixels down the middle of a bar that are in the thumb colour, as [first, after the last].
@@ -6706,7 +6714,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const clip = { x: Math.round(bar.left), y: Math.round(bar.top), width: Math.max(1, Math.round(bar.right - bar.left)), height: Math.round(bar.bottom - bar.top) };
             const { data, info } = await sharp(await page.screenshot({ clip })).raw().toBuffer({ resolveWithObject: true });
             const ys = [];
-            const mid = Math.floor(info.width / 2);
+            const mid = Math.max(0, Math.min(info.width - 1, Math.floor((bar.mid ?? (bar.left + bar.right) / 2) - clip.x)));
             for (let y = 0; y < info.height; y++) {
                 const i = (y * info.width + mid) * info.channels;
                 if (thumbRgb.every((c, k) => Math.abs(data[i + k] - c) <= 6)) ys.push(y);
@@ -6725,7 +6733,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             at.bars.forEach((bar, k) => {
                 const name = ['grid', 'list'][k];
                 if (bar.max <= 0) { if (bar.width !== 0) off.push(`${width} × ${height}: the ${name} has nothing to scroll and a ${bar.width}px bar`); return; }
-                if (bar.width !== 8 || !near(bar.right - bar.left, 8) || !near(bar.top, at.strip) || !near(bar.bottom, at.window)) off.push(`${width} × ${height}: the ${name}'s bar ${bar.width}px, from ${bar.left} to ${bar.right}, ${bar.top} to ${bar.bottom}`);
+                if (bar.width !== BAR[k].width || !near(bar.right - bar.left, BAR[k].width) || !near(bar.top, at.strip) || !near(bar.bottom, at.window)) off.push(`${width} × ${height}: the ${name}'s bar ${bar.width}px, from ${bar.left} to ${bar.right}, ${bar.top} to ${bar.bottom}`);
                 if (!near(k === 0 ? bar.left : bar.right, at.columns[k])) off.push(`${width} × ${height}: the ${name}'s bar at ${bar.left} to ${bar.right}, for ${k === 0 ? 'starting' : 'ending'} at ${at.columns[k]}`);
             });
             await page.close();
@@ -6733,7 +6741,22 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
         for (const [width, height] of [[1366, 710], [800, 600]]) {
             const page = await open(shown, width, height);
             const at = await bars(page);
+            // The middle of the drawn thumb, from where each column's edge puts the bar (the grid's starts at its column's right
+            // edge, the list's ends at its column's), so that a bar in another place reads no thumb.
+            at.bars.forEach((bar, k) => { bar.drawn = k === 0 ? at.columns[0] + BAR[0].from : at.columns[1] - BAR[1].width + BAR[1].from; bar.mid = bar.drawn + DRAWN / 2; });
             const rest = await Promise.all(at.bars.map(bar => thumbOf(page, bar)));
+            // The drawn thumb is 8px wide and in the thumb colour: the pixels of a row across the bar at the thumb's middle.
+            for (const [k, bar] of at.bars.entries()) {
+                if (bar.max <= 0 || !rest[k]) continue;
+                const y = Math.round(bar.top + (rest[k].top + rest[k].bottom) / 2);
+                const clip = { x: Math.floor(bar.drawn) - 24, y, width: DRAWN + 48, height: 1 };
+                const { data, info } = await sharp(await page.screenshot({ clip })).raw().toBuffer({ resolveWithObject: true });
+                const xs = [];
+                for (let x = 0; x < info.width; x++) if (thumbRgb.every((c, j) => Math.abs(data[x * info.channels + j] - c) <= 6)) xs.push(clip.x + x);
+                // Where the thumb is drawn, as read: the clicks beside it below are aimed from there.
+                bar.seen = xs.length ? xs[0] : bar.drawn;
+                if (xs.length !== DRAWN || !near(xs[0], bar.drawn, 1)) off.push(`${width} × ${height}: the ${['grid', 'list'][k]}'s drawn thumb ${xs.length}px wide from ${xs[0]}, for ${DRAWN}px from ${bar.drawn}`);
+            }
             await page.evaluate(() => { for (const s of document.querySelectorAll('project-index :is(.scroll, .rows)')) s.scrollTop = s.scrollHeight; });
             await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
             const end = await Promise.all(at.bars.map(bar => thumbOf(page, bar)));
@@ -6787,6 +6810,37 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                     const moved = after.bars[k].at;
                     if (after.url !== `${base}/` || !(moved >= Math.min(b.max - 15, b.client * 0.5) && moved <= Math.min(b.max, b.client) + 1)) off.push(`a click on the ${name}'s bar moved it ${moved}px (a page is ${b.client}px) and left ${after.url}`);
                 }
+                // Clicks beside the drawn thumbs, below them: 7px left of the grid's drawn thumb (1px inside its bar's left edge,
+                // directly against the right-hand cells) and 7px right of it each page the grid and open nothing; 7px left of the
+                // list's drawn thumb pages the list; in the 5px of the gap before the list nothing happens at all.
+                const seen = (k) => at.bars[k].seen ?? at.bars[k].drawn;
+                const besides = [[0, seen(0) - 7, 'page', '7px left of the grid\'s drawn thumb'], [0, at.columns[0] + 1, 'page', '1px inside the grid\'s bar'], [0, seen(0) + DRAWN + 7, 'page', '7px right of the grid\'s drawn thumb'], [1, seen(1) - 7, 'page', '7px left of the list\'s drawn thumb'], [0, (at.columns[0] + BAR[0].width + at.gapEnd) / 2, 'none', 'in the gap before the list']];
+                for (const [k, x, want, what] of besides) {
+                    await page.evaluate(() => { for (const s of document.querySelectorAll('project-index :is(.scroll, .rows)')) s.scrollTop = 0; });
+                    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                    await page.mouse.click(x, at.bars[k].bottom - 4);
+                    await page.waitForTimeout(50);
+                    await page.waitForLoadState('load').catch(() => {});
+                    if (page.url() !== `${base}/`) {
+                        off.push(`a click ${what} (${x.toFixed(1)}px): left for ${page.url()}`);
+                        await page.goto(`${base}/`);
+                        await page.waitForFunction(() => document.querySelector('project-index')?.rendered);
+                        continue;
+                    }
+                    await page.evaluate(() => { window.__still = null; }).catch(() => {});
+                    await page.waitForFunction(([i, w]) => {
+                        const tops = [...document.querySelectorAll('project-index :is(.scroll, .rows)')].map(e => e.scrollTop);
+                        const now = performance.now();
+                        const v = window.__still;
+                        if (!v || v.tops.join() !== tops.join()) { window.__still = { tops, since: now }; return false; }
+                        return now - v.since >= (w === 'page' && tops[i] === 0 ? 1e9 : 300);
+                    }, [k, want], { timeout: 3000, polling: 16 }).catch(() => {});
+                    const after = await bars(page);
+                    const tops = after.bars.map(b => b.at);
+                    const ok = after.url === `${base}/` && (want === 'none' ? tops.every(t => t === 0) : tops[k] >= Math.min(at.bars[k].max - 15, at.bars[k].client * 0.5) && tops[1 - k] === 0);
+                    if (!ok) off.push(`a click ${what} (${x.toFixed(1)}px): ${after.url === `${base}/` ? `the columns at ${tops.join(' and ')}` : `left for ${after.url}`}`);
+                    if (after.url !== `${base}/`) { await page.goto(`${base}/`); await page.waitForFunction(() => document.querySelector('project-index')?.rendered); }
+                }
                 // A tag that few projects have: the filtered grid and list have nothing to scroll, and no bar.
                 const rare = [...counts].filter(([, n]) => n <= 2).map(([t]) => t)[0];
                 if (rare) {
@@ -6800,14 +6854,15 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             }
             await page.close();
         }
-        check(`6. each column of the home page has the browser's own scroll bar, 8px wide, from under its strip to the window's edge (the list's at its column's right edge, the grid's directly right of its column; at 720 × 500, 800 × 600, 1024 × 768, 1366 × 710, 1920 × 1080 and 720 × 400), its thumb at the top at rest, at the bottom at the column's end and as long as what shows of the column (${lengths.join('; ')}); the grid's thumb can be dragged, a click on a bar moves its column a page and opens nothing, and a column with nothing to scroll has no bar (1366 × 710, 800 × 600)`,
+        check(`6. each column of the home page has the browser's own scroll bar, the grid's 24px wide from its column's right edge into the gap and the list's 16px at its column's right edge, each with its thumb drawn 8px wide in the thumb colour (the grid's 8px to 16px into the gap, the list's in its last 8px), from under its strip to the window's edge (at 720 × 500, 800 × 600, 1024 × 768, 1366 × 710, 1920 × 1080 and 720 × 400), its thumb at the top at rest, at the bottom at the column's end and as long as what shows of the column (${lengths.join('; ')}); the grid's thumb can be dragged, a click on a bar moves its column a page and opens nothing, also 7px either side of the grid's drawn thumb, 1px inside its bar and 7px left of the list's, a click in the 5px before the list does nothing, and a column with nothing to scroll has no bar (1366 × 710, 800 × 600)`,
             off.length === 0, off.slice(0, 4).join(' | '));
 
         // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
         // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow (its blur and spread) reaches 9px left, 11px right,
         // 8px up and 12px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 6px of
         // padding under the grid, 1 Dec 2026; without them 6.1px at 720px wide). Measured with the bars shown: the grid's bar
-        // takes 8px of its scroller, and only the scroller's `margin-right: -8px` keeps that off the grid's own width.
+        // takes 24px of its scroller (2 Dec 2026; 8px until then), and only the scroller's `margin-right: -24px` keeps that off
+        // the grid's own width.
         const room = [];
         for (const width of [720, 800, 1024, 1366, 1920]) {
             const page = await open(shown, width, 710);
@@ -6859,7 +6914,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             };
         });
         const moved = [];
-        for (const width of [720, 1024, 1366, 1920]) {
+        for (const width of [720, 800, 1024, 1366, 1920]) {
             const [a, b] = [await open(shown, width, 710), await open(browser, width, 710)];
             const [x, y] = [await place(a), await place(b)];
             const flat = (v) => JSON.stringify(v, (k, n) => typeof n === 'number' ? Math.round(n * 100) / 100 : n);
@@ -6867,7 +6922,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await a.close();
             await b.close();
         }
-        check('6. with the scroll bars shown, every cell, every thumbnail, the list\'s three columns in every row and the words "Projects" and "tags" are where they are with the bars hidden, to the hundredth of a pixel (720, 1024, 1366 and 1920px)', moved.length === 0, moved.join(', '));
+        check('6. with the scroll bars shown, every cell, every thumbnail, the list\'s three columns in every row and the words "Projects" and "tags" are where they are with the bars hidden, to the hundredth of a pixel (720, 800, 1024, 1366 and 1920px)', moved.length === 0, moved.join(', '));
         await shown.close();
     }
 
