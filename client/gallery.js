@@ -120,10 +120,14 @@ async function show(frame) {
     // either, so opening a small file does not shrink it: `page` is the box the page's photo has now.
     // There is no second level: PhotoSwipe's own (its Z key) is the size at rest, so it changes nothing.
     // What is left is for a pinch on a touch screen, which may take the picture to its file's size in px.
-    pswp.on('zoomLevelsUpdate', ({ zoomLevels: z }) => {
+    // The page's box is the slide's own photo where the page shows it, else the photo it shows now (a
+    // slide worked out ahead of a step, while the page's set is still on its neighbour).
+    pswp.on('zoomLevelsUpdate', ({ zoomLevels: z, slideData }) => {
         const room = Math.min(z.panAreaSize.x / z.elementSize.x, z.panAreaSize.y / z.elementSize.y);
         const real = 1 / (window.devicePixelRatio || 1);
-        const box = frames.map(f => f.getBoundingClientRect()).find(r => r.width > 0 && r.height > 0);
+        const seen = (r) => r.width > 0 && r.height > 0;
+        const own = slideData?.element?.getBoundingClientRect();
+        const box = own && seen(own) ? own : frames.map(f => f.getBoundingClientRect()).find(seen);
         const page = box ? Math.min(box.width / z.elementSize.x, box.height / z.elementSize.y) : 0;
         const fit = Math.min(room, Math.max(real, page));
         z.fit = z.initial = z.min = z.secondary = fit;
@@ -173,6 +177,18 @@ async function show(frame) {
         place();
         // The page's set follows, so that the page shows the photo last seen when the full view closes.
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
+        // Now that the page shows this photo, its size floor is its own box: where that changes the size
+        // the slide was worked out at, it is laid out again in place (what a resize does to a slide at
+        // rest), so a step lands on the right size; where nothing changes, nothing is touched.
+        const slide = pswp.currSlide;
+        if (!slide || !set) return;
+        const was = slide.zoomLevels.initial;
+        slide.calculateSize();
+        if (Math.abs(slide.zoomLevels.initial - was) < 1e-6 || slide.currZoomLevel !== was) return;
+        slide.currentResolution = 0;
+        slide.zoomAndPanToInitial();
+        slide.applyCurrentZoomPan();
+        slide.updateContentSize();
     });
 
     // PhotoSwipe lays its slides out again on a resize only once its opening has ended (before that it
