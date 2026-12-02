@@ -212,7 +212,16 @@ project-slides .frame {
 
 .pswp__button {
   opacity: 1;
-  color: var(--link);
+  color: var(--ground);
+}
+
+.pswp__button svg {
+  opacity: 0.8;
+  filter: drop-shadow(0 0 1px var(--text));
+}
+
+.pswp__button:is(:hover, :focus-visible) svg {
+  opacity: 1;
 }
 
 .pswp__button:focus-visible {
@@ -240,17 +249,24 @@ project-slides .frame {
 .pswp__button path {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 2;
 }
 
 .gallery-under {
   position: absolute;
   left: 0;
   right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  padding: 8px 24px 14px;
+  background: rgb(242 242 242 / 0.8);
   pointer-events: none !important;
+}
+
+.gallery-under[hidden] {
+  display: none;
 }
 
 .pswp--zoomed-in .gallery-under {
@@ -258,13 +274,13 @@ project-slides .frame {
 }
 
 .gallery-under .dots {
-  margin-top: 12px;
-  width: calc(100% - 48px);
+  width: 100%;
   pointer-events: auto;
 }
 
 .gallery-caption {
-  margin: 12px 0 0;
+  max-width: 560px;
+  margin: 0;
   color: var(--caption);
   font-size: 14.5px;
   line-height: 17.5px;
@@ -273,10 +289,8 @@ project-slides .frame {
   pointer-events: auto;
 }
 
-.gallery-measure {
-  position: absolute;
-  top: 0;
-  visibility: hidden;
+.dots + .gallery-caption {
+  margin-top: 4px;
 }
 
 .dots {

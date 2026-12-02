@@ -1,6 +1,7 @@
 // The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
-// picture marked `data-zoom` opens it over the page, as large as the window allows, with its caption
-// under it; in a set of several photos it steps through the set (its arrows, the left / right keys, a
+// picture marked `data-zoom` opens it over the page, on the whole screen where the browser allows it
+// (else the window), the picture as large as that allows, its dots and caption on a bar over its lower
+// edge; in a set of several photos it steps through the set (its arrows, the left / right keys, a
 // swipe, its dots) and the page's set follows, so closing lands on the photo last seen. It is
 // PhotoSwipe's core (lib/vendor/photoswipe.min.js, its stylesheet beside it), fetched the first time
 // the pointer comes onto a picture or presses it; until then nothing here runs but the listeners, and
@@ -9,11 +10,6 @@ const PICTURE = '[data-zoom], project-slides .frame';
 const PREV = '<svg aria-hidden="true" class="gallery-chevron" width="12.4" height="14.3" viewBox="0 0 16.5 19"><path d="M16.112 0.642 L1.45 9.5 L16.112 18.358"></path></svg>';
 const NEXT = '<svg aria-hidden="true" class="gallery-chevron" width="12.4" height="14.3" viewBox="0 0 16.5 19"><path d="M0.388 0.642 L15.05 9.5 L0.388 18.358"></path></svg>';
 const CLOSE = '<svg aria-hidden="true" class="gallery-close" width="12.4" height="12.4" viewBox="0 0 16 16"><path d="M1 1 L15 15 M15 1 L1 15"></path></svg>';
-// The room round the picture: the close button's height over it, from 900px the arrows' columns
-// beside it; under it the dots (12px and a 24px row) and the caption (12px and its lines), then 16px.
-const TOP = 60;
-const SIDE = 60;
-const WIDE = 900;
 const HELD = new Set(['PageUp', 'PageDown', 'Home', 'End', ' ']);
 let loading = null;
 let busy = false;
@@ -95,24 +91,9 @@ async function show(frame) {
     const frames = set ? [...set.querySelectorAll('.frame')] : [frame];
     const items = frames.map(item);
     const several = items.length > 1;
-    let measure = null;
     let under = null;
     let row = null;
     let text = null;
-
-    // The caption's height for a window this wide, read from an unseen copy of the caption.
-    const captionHeight = (data, view) => {
-        if (!data.caption || !measure) return 0;
-        measure.style.width = `${captionWidth(view)}px`;
-        measure.innerHTML = data.caption;
-        return measure.offsetHeight;
-    };
-    const captionWidth = (view) => Math.min(view.x - 48, 560);
-    const below = (data, view) => (several ? 36 : 0) + (data.caption ? 12 + captionHeight(data, view) : 0);
-    const room = (view, data) => {
-        const side = view.x >= WIDE ? SIDE : 0;
-        return { top: TOP, left: side, right: side, bottom: Math.max(TOP, below(data, view) + 16) };
-    };
 
     const pswp = new PhotoSwipe({
         dataSource: items,
@@ -129,7 +110,9 @@ async function show(frame) {
         arrowPrevSVG: PREV,
         arrowNextSVG: NEXT,
         mainClass: 'gallery',
-        paddingFn: room,
+        // No room is kept round the picture (2 Dec 2026, the owner: "Can we full screen it? captions can
+        // be on a semi transparent bar over the fullscreen image"): the controls and the bar lie over it.
+        padding: { top: 0, bottom: 0, left: 0, right: 0 },
     });
 
     // A picture fills its room at rest, also when its file is smaller (the owner, 2 Dec 2026: "it's
@@ -141,21 +124,13 @@ async function show(frame) {
         z.max = Math.max(fit * 4, 1);
     });
 
-    // Directly under the picture as it rests: the dots, then the caption.
+    // The bar over the picture's lower edge: the dots, then the caption; no bar with neither.
     const place = () => {
-        const slide = pswp.currSlide;
         const data = items[pswp.currIndex];
-        if (!under || !slide || !data) return;
-        const view = pswp.viewportSize;
-        const pad = room(view, data);
-        const height = slide.height * slide.zoomLevels.initial;
-        const area = view.y - pad.top - pad.bottom;
-        under.style.top = `${pad.top + (area - height) / 2 + height}px`;
-        if (text) {
-            text.innerHTML = data.caption;
-            text.style.width = `${captionWidth(view)}px`;
-            text.hidden = !data.caption;
-        }
+        if (!under || !data) return;
+        text.innerHTML = data.caption;
+        text.hidden = !data.caption;
+        under.hidden = !several && !data.caption;
     };
 
     pswp.on('uiRegister', () => {
@@ -171,10 +146,6 @@ async function show(frame) {
                 text = document.createElement('p');
                 text.className = 'gallery-caption';
                 el.append(text);
-                measure = document.createElement('p');
-                measure.className = 'gallery-caption gallery-measure';
-                measure.setAttribute('aria-hidden', 'true');
-                el.append(measure);
                 under = el;
             },
         });
@@ -203,8 +174,19 @@ async function show(frame) {
         // The page's set follows, so the full view closes into the photo the page then shows.
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
     });
-    pswp.on('resize', place);
-    pswp.on('afterInit', place);
+
+    // The whole screen, where the browser allows it (not on an iPhone, nor in a frame without the
+    // permission; a refusal leaves the full view in the window). Closing leaves it, and leaving it by the
+    // browser's own means (its Escape, a system gesture) closes the full view.
+    let full = false;
+    const screen = () => {
+        if (full && !document.fullscreenElement) { full = false; pswp.close(); }
+    };
+    document.addEventListener('fullscreenchange', screen);
+    pswp.on('close', () => {
+        document.removeEventListener('fullscreenchange', screen);
+        if (document.fullscreenElement === pswp.element) document.exitFullscreen?.().catch(() => {});
+    });
 
     // While the full view is open the page behind it stays as it is: the keys that would scroll it.
     // Tab stays inside: from its last control it goes to the first, and Shift+Tab from the first to the
@@ -251,6 +233,9 @@ async function show(frame) {
     name();
     if (row) mark(row, pswp.currIndex);
     place();
+    try {
+        pswp.element.requestFullscreen?.().then(() => { full = true; }, () => {});
+    } catch { /* refused: the window it is */ }
 }
 
 // PhotoSwipe is fetched ahead as soon as the pointer comes onto a picture, or presses it.
