@@ -111,15 +111,23 @@ async function show(frame) {
         padding: { top: 0, bottom: 0, left: 0, right: 0 },
     });
 
-    // A picture is as large as the window allows and never larger than its file (the owner, 2 Dec 2026:
-    // "max image size will be native image size (don't fill browser window / upsize)"; earlier that day
-    // it filled the window whatever its file: "it's ok to go bigger than native image size"). There is
-    // no second level: PhotoSwipe's own (its Z key) is the size at rest, so it changes nothing. What is
-    // left is for a pinch on a touch screen, which may take the picture to its file's own size.
+    // A picture is as large as the window allows and never larger than its file's own pixels on this
+    // screen: one pixel of the file on one pixel of the screen, so half its size in px on a screen of two
+    // device pixels to the px (the owner, 2 Dec 2026: "max image size will be native image size (don't
+    // fill browser window / upsize)", and, of a cap that counted px, on such a screen: "it's still
+    // increasing all images to fill the browser"; earlier that day it filled the window whatever its
+    // file: "it's ok to go bigger than native image size"). It is never smaller than the page shows it
+    // either, so opening a small file does not shrink it: `page` is the box the page's photo has now.
+    // There is no second level: PhotoSwipe's own (its Z key) is the size at rest, so it changes nothing.
+    // What is left is for a pinch on a touch screen, which may take the picture to its file's size in px.
     pswp.on('zoomLevelsUpdate', ({ zoomLevels: z }) => {
-        const fit = Math.min(1, z.panAreaSize.x / z.elementSize.x, z.panAreaSize.y / z.elementSize.y);
+        const room = Math.min(z.panAreaSize.x / z.elementSize.x, z.panAreaSize.y / z.elementSize.y);
+        const real = 1 / (window.devicePixelRatio || 1);
+        const box = frames.map(f => f.getBoundingClientRect()).find(r => r.width > 0 && r.height > 0);
+        const page = box ? Math.min(box.width / z.elementSize.x, box.height / z.elementSize.y) : 0;
+        const fit = Math.min(room, Math.max(real, page));
         z.fit = z.initial = z.min = z.secondary = fit;
-        z.max = 1;
+        z.max = Math.max(1, fit);
     });
     // Ctrl with the wheel (a trackpad's pinch) zooms nothing; PhotoSwipe already keeps it from the page.
     pswp.on('wheel', (e) => { if (e.originalEvent.ctrlKey) e.preventDefault(); });
