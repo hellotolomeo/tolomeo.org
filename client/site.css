@@ -201,6 +201,14 @@ project-slides .frame {
   touch-action: manipulation;
 }
 
+html.gallery-open {
+  overflow: hidden;
+}
+
+html.gallery-gutter {
+  scrollbar-gutter: stable;
+}
+
 .pswp {
   --pswp-bg: var(--ground);
   --pswp-placeholder-bg: var(--ground);

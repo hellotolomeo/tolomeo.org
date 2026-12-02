@@ -251,8 +251,20 @@ async function show(frame) {
     };
     window.addEventListener('keydown', hold, true);
 
+    // The page's own scroll bar is not drawn beside the full view while it is open (2 Dec 2026, the owner,
+    // of the view on a page that scrolls, where the browser draws classic bars: "also for some reason
+    // there's a scrollbar"): the view is fixed in the viewport, which ends where that bar begins. The root
+    // stops scrolling while the view is open, and where the bar took room its gutter is kept, so nothing
+    // behind the view moves on opening or closing; the scroll position is kept.
+    const html = document.documentElement;
+    const gutter = window.innerWidth > html.clientWidth;
+    html.classList.add('gallery-open');
+    if (gutter) html.classList.add('gallery-gutter');
+
     pswp.on('destroy', () => {
         window.removeEventListener('keydown', hold, true);
+        html.classList.remove('gallery-open', 'gallery-gutter');
+        if (!html.classList.length) html.removeAttribute('class');
         // What had keyboard focus gets it back. As a rule nothing had (a click on a picture takes it
         // from whatever had it), and then the Tab key should go on from the picture the page now
         // shows, not from the top of the page: a browser goes on from where the element with focus
