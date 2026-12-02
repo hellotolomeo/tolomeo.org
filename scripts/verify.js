@@ -1250,6 +1250,32 @@ try {
             check(`1. every address on this site that a built page points at is a file of the build: the pages its links lead to, its stylesheets, scripts, fonts and icons, every file of every picture, in the HTML and in what the components carry, and what the stylesheets fetch (${tally.pointed} addresses in ${tally.pages} pages and ${tally.sheets} stylesheets); a link to a place in its own page has that place (${tally.places})`,
                 lost.length === 0 && tally.pointed > 0 && tally.pages === routes.length, [...new Set(lost)].slice(0, 5).join(' | '));
         }
+        // No script of the build registers an `unload` or `beforeunload` listener or sets `onunload` / `onbeforeunload`: either
+        // would keep the home page out of the browser's back/forward cache, which brings it back as it was left (review of step
+        // 2: this Chromium refuses an `unload` listener outright, so the cache check would not see one). Every .js file of
+        // dist/, the site's own and the vendored ones it ships, is read as text with its comments taken out (`/* */`, and `//`
+        // where it does not stand in a string or follow a ':' as in an address); what is looked for is code, not a word: a call
+        // `addEventListener(` with the event's name as its first argument, in any quotes, or an assignment to `onunload` /
+        // `onbeforeunload` (not a comparison). The rule is tried on made-up lines as well: it finds the four ways in, and not
+        // the word in a string, in a comment, in a longer name or in a comparison.
+        {
+            const uncommented = (src) => src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+            const unloads = (src) => {
+                const code = uncommented(src);
+                return [
+                    ...[...code.matchAll(/addEventListener\s*\(\s*(['"`])(?:before)?unload\1/g)].map(m => m[0]),
+                    ...[...code.matchAll(/\bon(?:before)?unload\s*=(?!=)/g)].map(m => m[0]),
+                ];
+            };
+            const found = ['window.addEventListener("unload", f);', "addEventListener( 'beforeunload' , f)", 'window.onunload = f;', 'self.onbeforeunload=f'].map(x => unloads(x).length);
+            const missed = ["const word = 'unload';", '// addEventListener("unload", f)', "/* window.onunload = f */", 'x.onunloaded = 1;', 'if (onunload == null) f();', 'const a = "http://x.y/unload";'].map(x => unloads(x).length);
+            const files = [];
+            const walk = (dir) => { for (const name of readdirSync(dir)) { const f = join(dir, name); if (statSync(f).isDirectory()) walk(f); else if (f.endsWith('.js')) files.push(f); } };
+            walk(dist);
+            const hits = files.flatMap(f => unloads(readFileSync(f, 'utf8')).map(h => `${f.slice(dist.length + 1)}: ${h}`));
+            check(`1. no script of the build registers an unload or beforeunload listener or sets onunload / onbeforeunload (${files.length} scripts, the vendored ones too), which would keep the home page out of the back/forward cache; the rule finds the four ways in on made-up lines and not the word in a string, a comment, a longer name or a comparison`,
+                files.length > 0 && hits.length === 0 && found.every(n => n === 1) && missed.every(n => n === 0), JSON.stringify({ hits: hits.slice(0, 5), found, missed }));
+        }
         let pageMisses = [];
         let photoMisses = [];
         const infoMisses = [];
