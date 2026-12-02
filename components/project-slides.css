@@ -235,6 +235,7 @@ project-slides:not(:defined) .slide:not(:first-child) {
 
   project-slides .dots {
     grid-column: 2;
+    margin-top: 1px;
   }
 
   project-slides .caption {
@@ -242,6 +243,25 @@ project-slides:not(:defined) .slide:not(:first-child) {
     font-size: 11.5px;
     line-height: 13.5px;
     text-wrap: balance;
+  }
+
+  project-slides:defined .dots + .caption {
+    margin-top: 1px;
+  }
+
+  .sets > project-slides:only-child:defined .caption,
+  .sets > project-slides:only-child .slide:only-child .caption {
+    margin-bottom: 0;
+  }
+}
+
+@media (min-width: 900px) and (scripting: enabled) {
+  project-slides:not(:defined) .slide:first-child .dots + .caption {
+    margin-top: 1px;
+  }
+
+  .sets > project-slides:only-child:not(:defined) .slide:first-child .caption {
+    margin-bottom: min(var(--slides-end, 8px), 8px);
   }
 }
 
