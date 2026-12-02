@@ -2369,6 +2369,30 @@ try {
             const y1 = await q.evaluate(() => ({ y: scrollY, ys: [...window.__ys] }));
             await phone.close();
             want('at 390 × 844 the window, at once', Math.abs(y1.y - y0.y) < 1 && y0.y > 0 && y1.ys.every(v => Math.abs(v - y0.y) < 1), { y0, y1 });
+            // On a touch screen, after a return the page behaves as after a plain load: the mouseover a tap sends marks the row it
+            // lands on, as on a fresh page. A tap anywhere in a row there opens its project or presses a tag (focus, which marks
+            // the row by itself, and Chromium moves a tap beside a tag onto the tag), so the tap's mouseover is dispatched in the
+            // page, on a row's date, alone.
+            const touch = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+            const tp = await touch.newPage();
+            const tapOver = () => tp.evaluate(() => {
+                const r = document.querySelectorAll('project-index .row')[5];
+                r.querySelector('.years').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done({ want: r.dataset.slug, on: document.querySelector('project-index .row.on')?.dataset.slug ?? '' }))));
+            });
+            await tp.goto(`${base}/`);
+            await tp.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const fresh = await tapOver();
+            await tp.goto(`${base}/`);
+            await tp.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            await tp.evaluate(() => document.querySelector('project-index .cell:nth-child(4) .box').click());
+            await tp.waitForURL(/\/projects\/.+\//);
+            await tp.evaluate(() => document.querySelector('.back a').click());
+            await tp.waitForURL(`${base}/`);
+            await tp.waitForFunction(() => document.querySelector('project-index')?.rendered);
+            const returned = await tapOver();
+            await touch.close();
+            want('at 390 × 844 with touch, after a return the mouseover of a tap marks its row as on a fresh page', fresh.on === fresh.want && returned.on === returned.want, { fresh, returned });
             check('2. after `back` from a project page the home page is where it was left: its filter, both columns where they were (below 720px the window), at once; the project come back from (after `next`, the one last seen) in view in both columns and highlighted until the pointer moves onto another row, the only change the classes of its row and cell; a reload, a visit from About and a later plain visit start at the top; the browser\'s Back without its cache brings the two columns back (1366 × 710, 390 × 844)',
                 wrong.length === 0 && errors.length === 0, `${wrong.slice(0, 3).join(' | ')} ${errors.join('; ')}`);
 
@@ -2400,10 +2424,23 @@ try {
                     window.__watch.observe(document.querySelector('project-index'), { subtree: true, attributes: true, childList: true, characterData: true });
                     return { grid: g.scrollTop, list: l.scrollTop };
                 });
-                await fp.evaluate(() => document.querySelector('project-index .row:nth-child(10) .title').click());
+                // The project is opened at once after the pointer came to its row, whose thumbnail is out of view: the rest that
+                // began is dropped with the page, and nothing glides, neither on the page being left nor after the Back (a
+                // timer frozen with the page would run then). The move is dispatched in the page, with the click in the same
+                // task, so that the click comes before the rest's INDEX_REST ms whatever the machine; "nothing" is read
+                // 2 × INDEX_REST + 300ms after the Back.
+                await fp.evaluate(() => {
+                    const row = document.querySelector('project-index .row:nth-child(3)');
+                    const b = row.querySelector('.years').getBoundingClientRect();
+                    const at = { clientX: b.left + 2, clientY: b.top + b.height / 2, bubbles: true };
+                    row.querySelector('.years').dispatchEvent(new MouseEvent('mouseover', at));
+                    row.querySelector('.years').dispatchEvent(new PointerEvent('pointermove', { ...at, pointerType: 'mouse' }));
+                    row.querySelector('.title').click();
+                });
                 await fp.waitForURL(/\/projects\/.+\//);
                 await fp.goBack({ waitUntil: 'commit' });
                 await fp.waitForFunction(() => window.__shows?.length === 2, null, { timeout: 10000 }).catch(() => {});
+                await fp.waitForTimeout(2 * siteConfig.INDEX_REST + 300);
                 const after = await fp.evaluate(() => ({
                     marker: window.__marker === true, shows: window.__shows, defines: window.__defines,
                     grid: document.querySelector('project-index .scroll').scrollTop, list: document.querySelector('project-index .rows').scrollTop,
@@ -2419,7 +2456,7 @@ try {
                 await fp.waitForFunction(() => document.querySelector('project-index')?.rendered);
                 const later = await fp.evaluate(() => ({ grid: document.querySelector('project-index .scroll').scrollTop, list: document.querySelector('project-index .rows').scrollTop, on: document.querySelectorAll('project-index .on').length }));
                 await full.close();
-                check('2. the browser\'s Back restores the home page from its back/forward cache (full Chromium build): the same document, both columns where they were, the component not defined again and nothing in it changed; that showing forgets the place kept when the project was opened, so a later `back` from a project reached by its address starts at the top',
+                check('2. the browser\'s Back restores the home page from its back/forward cache (full Chromium build): the same document, both columns where they were (a rest begun just before the project was opened glides nothing, before or after), the component not defined again and nothing in it changed; that showing forgets the place kept when the project was opened, so a later `back` from a project reached by its address starts at the top',
                     after.marker && JSON.stringify(after.shows) === '[false,true]' && after.defines === 1 && after.grid === before.grid && after.list === before.list && after.changed === 0 && after.kept === null && later.grid === 0 && later.list === 0 && later.on === 0, JSON.stringify({ before, after, later }));
             }
         }

@@ -146,7 +146,8 @@ class ProjectIndex extends BaseComponent {
         // left (a plain click), where its columns are.
         if (e.target.closest('a[href^="/projects/"]')) {
             remember(this.state.filter);
-            if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) this.leave(slugOf(e.target));
+            // A rest still pending ends with the page; a ctrl-, cmd- or middle click leaves the page where it is, the rest too.
+            if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { this.leave(slugOf(e.target)); this.unrest(); }
             return;
         }
         this.follow(e);
@@ -281,7 +282,6 @@ class ProjectIndex extends BaseComponent {
             window.scrollTo({ top: place.y, behavior: 'instant' });
         }
         if (!slug || !this.state.projects.some(p => p.slug === slug) || !document.getElementById(`row-${slug}`)) return;
-        this.held = true;
         if (!wide) {
             const cell = document.getElementById(`cell-${slug}`);
             if (slug !== place.slug && cell) {
@@ -290,9 +290,13 @@ class ProjectIndex extends BaseComponent {
             }
             return;
         }
+        const hover = matchMedia('(hover: hover)').matches;
         this.reveal(slug, 'cell', 'instant');
         this.reveal(slug, 'row', 'instant');
-        if (matchMedia('(hover: hover)').matches) this.pointAt(slug);
+        // The mark holds until the pointer really moves, where there is a pointer to move: a screen that cannot hover sends
+        // no pointermove, and there the page is as after a plain load.
+        this.held = hover;
+        if (hover) this.pointAt(slug);
     }
 
     // Apply a filter: the URL first, then state.
