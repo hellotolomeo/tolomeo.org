@@ -166,9 +166,16 @@ const check = (name, ok, detail = '') => {
 const SHADOW = 'rgba(100, 40, 95, 0.55) 1px 2px 6px 0px';
 // The stronger shadow of a thumbnail whose cell or row is pointed at or has focus, on a device that can hover
 // (--frame-shadow-on; the owner, 1 Dec 2026: "try: 1px 2px 9px rgba(100, 40, 95, 0.75)", then the same day "frame-shadow-on
-// let's go 10px and 0.85"), and how far it reaches past the picture's box on each side: the blur less or plus the offset.
-const SHADOW_ON = 'rgba(100, 40, 95, 0.85) 1px 2px 10px 0px';
-const SHADOW_ON_REACH = { left: 9, right: 11, top: 8, bottom: 12 };
+// let's go 10px and 0.85"; on 2 Dec 2026: "1px 2px 8px 2px #99567a", the link colour with a spread), and how far it reaches
+// past the picture's box on each side: the blur and the spread, less or plus the offset, worked out from the value itself so
+// that neither part can be left out.
+const SHADOW_ON = 'rgb(153, 86, 122) 1px 2px 8px 2px';
+const reachOf = (shadow) => {
+    const [x, y, blur, spread] = shadow.replace(/rgba?\([^)]*\)/, '').trim().split(/\s+/).map(parseFloat);
+    const out = blur + spread;
+    return { left: out - x, right: out + x, top: out - y, bottom: out + y };
+};
+const SHADOW_ON_REACH = reachOf(SHADOW_ON);
 // How far the limiting side of a picture may be from its limit: layout works in 64ths of a pixel,
 // and the side that follows from the proportions is rounded once more (0.04px at most, measured).
 const EXACT = 0.1;
@@ -1690,7 +1697,7 @@ try {
 
         // The tie the other way, and the stronger shadow (the owner, 1 Dec 2026: "on hover box shadow should be probably
         // slightly darker and possibly slightly more spread. try: 1px 2px 9px rgba(100, 40, 95, 0.75) ... hovering the
-        // project row should highlight the thumbnail"; then, the same day: "frame-shadow-on let's go 10px and 0.85"). At 1366 × 710: the pointer on a row (in its left padding, on no
+        // project row should highlight the thumbnail"; then, the same day: "frame-shadow-on let's go 10px and 0.85"; on 2 Dec 2026: "1px 2px 8px 2px #99567a"). At 1366 × 710: the pointer on a row (in its left padding, on no
         // link) puts `on` on that project's cell, and on nothing else, and takes it off when it leaves; once the shadow
         // has faded (0.2s, waited for), that thumbnail has the stronger shadow and every other the usual one, and all of
         // them the usual one again after. Keyboard focus does the same, from the row's title and from the thumbnail.
@@ -1728,7 +1735,7 @@ try {
                 await page.evaluate(() => document.activeElement.blur());
                 await shadowsAtRest(page);
             }
-            check('6. pointing at a row puts `on` on its own thumbnail\'s cell and on no other, and takes it off when the pointer leaves; the thumbnail then has the stronger shadow (1px 2px 10px, 0.85), every other the usual one, faded in 0.2s', Boolean(slug)
+            check('6. pointing at a row puts `on` on its own thumbnail\'s cell and on no other, and takes it off when the pointer leaves; the thumbnail then has the stronger shadow (1px 2px 8px 2px, the link colour), every other the usual one, faded in 0.2s', Boolean(slug)
                 && states.row.on === both && shadowed(states.row, slug) && /box-shadow 0\.2s/.test(states.row.transition)
                 && states.left.on === '' && shadowed(states.left, ''), JSON.stringify({ slug, row: states.row?.on, lit: states.row?.shadows[slug], left: states.left?.on, transition: states.row?.transition }));
             check('6. keyboard focus on a row\'s title or on a thumbnail highlights the row and the thumbnail, the thumbnail with the stronger shadow', Boolean(slug)
@@ -6297,7 +6304,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             off.length === 0, off.slice(0, 4).join(' | '));
 
         // Room for the stronger shadow: from 720px the grid clips its thumbnails' shadows at its own sides (`overflow-x: clip`)
-        // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow reaches 9px left, 11px right,
+        // and its scroller at the top and the bottom of what it scrolls over. The stronger shadow (its blur and spread) reaches 9px left, 11px right,
         // 8px up and 12px down; each must fit in at every thumbnail, the last row's with the grid scrolled to its end (the 6px of
         // padding under the grid, 1 Dec 2026; without them 6.1px at 720px wide). Measured with the bars shown: the grid's bar
         // takes 8px of its scroller, and only the scroller's `margin-right: -8px` keeps that off the grid's own width.
