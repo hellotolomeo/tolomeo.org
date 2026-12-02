@@ -1,6 +1,6 @@
 // The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
-// picture marked `data-zoom` opens it over the page, on the whole screen where the browser allows it
-// (else the window), the picture as large as that allows, its dots and caption on a bar over its lower
+// picture marked `data-zoom` opens it over the page, filling the browser's window (never the whole
+// screen), the picture as large as the window allows, its dots and caption on a bar over its lower
 // edge; in a set of several photos it steps through the set (its arrows, the left / right keys, a
 // swipe, its dots) and the page's set follows, so closing lands on the photo last seen. It is
 // PhotoSwipe's core (lib/vendor/photoswipe.min.js, its stylesheet beside it), fetched the first time
@@ -175,17 +175,13 @@ async function show(frame) {
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
     });
 
-    // The whole screen, where the browser allows it (not on an iPhone, nor in a frame without the
-    // permission; a refusal leaves the full view in the window). Closing leaves it, and leaving it by the
-    // browser's own means (its Escape, a system gesture) closes the full view.
-    let full = false;
     // PhotoSwipe lays its slides out again on a resize only once its opening has ended (before that it
-    // takes the new viewport's size but leaves the slides where they were), and the switch to the whole
-    // screen lands inside that opening as often as not: the picture then stayed sized and placed for the
-    // window it was opened in, off centre, with the next slide in the frame (the owner, 2 Dec 2026: "the
-    // image opens large but off center ... and the proceeding image is partially in the frame"). So the
-    // layout is forced once the opening has ended, and again a frame after every resize and every change
-    // of fullscreen, when the viewport has its final size.
+    // takes the new viewport's size but leaves the slides where they were): a window resized, or a phone
+    // turned, inside the opening left the picture sized and placed for the old window, off centre, with
+    // the next slide in the frame (seen on 2 Dec 2026 with the whole screen asked for on opening, which
+    // went the same day: the owner, "there is a goofy transition that a) turns the background black ...
+    // can we do none of that?" and "not full screen mac, just make it fill the browser window"). So the
+    // layout is forced once the opening has ended, and again a frame after every resize.
     let tick = 0;
     const relayout = () => {
         cancelAnimationFrame(tick);
@@ -193,16 +189,9 @@ async function show(frame) {
     };
     pswp.on('openingAnimationEnd', () => pswp.updateSize(true));
     window.addEventListener('resize', relayout);
-    const screen = () => {
-        relayout();
-        if (full && !document.fullscreenElement) { full = false; pswp.close(); }
-    };
-    document.addEventListener('fullscreenchange', screen);
     pswp.on('close', () => {
         window.removeEventListener('resize', relayout);
         cancelAnimationFrame(tick);
-        document.removeEventListener('fullscreenchange', screen);
-        if (document.fullscreenElement === pswp.element) document.exitFullscreen?.().catch(() => {});
     });
 
     // While the full view is open the page behind it stays as it is: the keys that would scroll it.
@@ -250,9 +239,6 @@ async function show(frame) {
     name();
     if (row) mark(row, pswp.currIndex);
     place();
-    try {
-        pswp.element.requestFullscreen?.().then(() => { full = true; }, () => {});
-    } catch { /* refused: the window it is */ }
 }
 
 // PhotoSwipe is fetched ahead as soon as the pointer comes onto a picture, or presses it.

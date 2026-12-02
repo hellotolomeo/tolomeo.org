@@ -357,7 +357,7 @@ const slideSizesPx = (sizes, vw, vh) => {
     }
     return NaN;
 };
-// The full view (client/gallery.js, PhotoSwipe's core): the whole screen (or the window), the picture as large as it
+// The full view (client/gallery.js, PhotoSwipe's core): the browser's window (never the whole screen), the picture as large as it
 // allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with the dots (a 24px row, 8px
 // from the bar's top) and the caption under them (4px), 14px from the bottom, 24px from the sides; the caption's widest,
 // and what it shows, read in the page.
@@ -3231,8 +3231,8 @@ try {
             const opened = await page.evaluate(fullView);
             const link = await page.evaluate(() => { const i = document.createElement('i'); i.style.color = 'var(--link)'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; });
             const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-            check(`3. one click on a photo opens it in the full view at once, on the whole screen (the full view is the fullscreen element), over the page and appended to <body>: the photo that was clicked, whole, as large as the window allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with its dots and under them its caption, in the caption's type and colour; on the page's ground colour, opaque; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
-                opened.full && opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} 1` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ full: opened.full, open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
+            check(`3. one click on a photo opens it in the full view at once, filling the window and not the whole screen (nothing is the fullscreen element), over the page and appended to <body>: the photo that was clicked, whole, as large as the window allows with no room kept round it; over its lower edge a bar of the ground colour at 0.8 with its dots and under them its caption, in the caption's type and colour; on the page's ground colour, opaque; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
+                !opened.full && opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} 1` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ full: opened.full, open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
             // Over the picture they must read on white and on black: the look of the chevrons on the page's photo (2 Dec 2026).
             const ink = await page.evaluate(() => getComputedStyle(document.body).color);
             const overLook = `${ground} | drop-shadow(${ink} 0px 0px 1px) | 0.8`;
@@ -3302,14 +3302,13 @@ try {
             // Every way to close it: Escape, the close button, a click beside the picture. Each time on photo 3, which the
             // page's set is then on; the page where it was; Tab goes on from that photo, not from the top of the page.
             const closes = [];
-            for (const how of ['Escape', 'the close button', 'a click beside the picture', 'leaving fullscreen by the browser\'s own means']) {
+            for (const how of ['Escape', 'the close button', 'a click beside the picture']) {
                 if (!(await page.evaluate(fullView)).open) { await page.click(`${top} .current .frame`); await viewRest(page); }
                 await page.click('.gallery-under .dot:nth-child(3)');
                 await viewRest(page);
                 const was = await page.evaluate(fullView);
                 if (how === 'Escape') await page.keyboard.press('Escape');
                 else if (how === 'the close button') await page.click('.pswp__button--close');
-                else if (how.startsWith('leaving')) await page.evaluate(() => document.exitFullscreen());
                 else await page.mouse.click(Math.max(5, was.img.left / 2), was.img.top + was.img.height / 2);
                 const gone = await viewGone(page);
                 const screenLeft = await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 3000 }).then(() => true, () => false);
@@ -3317,39 +3316,41 @@ try {
                 const shown = await page.evaluate(() => [...document.querySelectorAll('project-slides:first-of-type .slide')].findIndex(s => s.getClientRects().length));
                 await page.keyboard.press('Tab');
                 const tabbed = await page.evaluate(() => (document.activeElement?.closest('project-slides:first-of-type .slide.current') ? 'that photo\'s chevron' : document.activeElement?.closest('.project-head') ? 'the header' : document.activeElement?.localName));
-                if (!was.full || !screenLeft || !gone || after.page !== 2 || shown !== 2 || after.y !== was.y || tabbed !== 'that photo\'s chevron') closes.push(`${how}: ${was.full ? 'on the whole screen' : 'not on the whole screen'}, ${screenLeft ? 'left it' : 'still on the whole screen'}, ${gone ? 'closed' : 'still open'}, the set on photo ${after.page + 1} (${shown + 1} shown), at ${after.y}, Tab to ${tabbed}`);
+                if (was.full || !screenLeft || !gone || after.page !== 2 || shown !== 2 || after.y !== was.y || tabbed !== 'that photo\'s chevron') closes.push(`${how}: ${was.full ? 'on the whole screen' : 'in the window'}, ${screenLeft ? 'nothing fullscreen after' : 'something fullscreen after'}, ${gone ? 'closed' : 'still open'}, the set on photo ${after.page + 1} (${shown + 1} shown), at ${after.y}, Tab to ${tabbed}`);
                 await page.keyboard.press('Shift+Tab');
             }
-            check('3. Escape, the close button, a click beside the picture and leaving fullscreen by the browser\'s own means each close the full view, which was on the whole screen, leave fullscreen and close into the photo it showed: the page\'s set is on that photo, the page where it was, and Tab goes on from that photo, not from the top of the page', closes.length === 0, closes.join(' | '));
-            // Where the browser has no Fullscreen API (an iPhone) or refuses it, the full view fills the window, with no error.
+            check('3. Escape, the close button and a click beside the picture each close the full view, which filled the window and not the screen, into the photo it showed, nothing fullscreen after: the page\'s set is on that photo, the page where it was, and Tab goes on from that photo, not from the top of the page', closes.length === 0, closes.join(' | '));
+            // The full view never asks for the whole screen (2 Dec 2026, the owner: "not full screen mac, just make it fill the
+            // browser window"; it asked for it on opening, from round 3 of that day until this): every call of requestFullscreen()
+            // is counted in the page, and the full view is opened, stepped and closed.
             {
-                const plain = [];
-                for (const how of ['missing', 'refused']) {
-                    const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 } });
-                    await ctx.addInitScript((how) => {
-                        if (how === 'missing') { delete Element.prototype.requestFullscreen; }
-                        else Element.prototype.requestFullscreen = function () { return Promise.reject(new TypeError('refused')); };
-                    }, how);
-                    const p = await ctx.newPage();
-                    const errors = [];
-                    p.on('pageerror', e => errors.push(e.message));
-                    await p.goto(`${base}/projects/${many.data.slug}/`);
-                    await slidesReady(p);
-                    await p.click(`${top} .current .frame`);
-                    await viewRest(p);
-                    const v = await p.evaluate(fullView);
-                    await p.keyboard.press('Escape');
-                    const gone = await viewGone(p);
-                    await ctx.close();
-                    const off = viewOff(v, want[0]);
-                    if (v.open !== 1 || v.full || off || !gone || errors.length) plain.push(`${how}: ${JSON.stringify({ open: v.open, full: v.full, gone, errors })} ${off}`);
-                }
-                check('3. where the browser has no Fullscreen API, or refuses it, the full view opens in the window all the same, as large as the window allows, with no error, and Escape closes it', plain.length === 0, plain.join(' | '));
+                const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 } });
+                await ctx.addInitScript(() => {
+                    window.__asked = 0;
+                    const own = Element.prototype.requestFullscreen;
+                    Element.prototype.requestFullscreen = function (...args) { window.__asked++; return own.apply(this, args); };
+                });
+                const p = await ctx.newPage();
+                const errors = [];
+                p.on('pageerror', e => errors.push(e.message));
+                await p.goto(`${base}/projects/${many.data.slug}/`);
+                await slidesReady(p);
+                await p.click(`${top} .current .frame`);
+                await viewRest(p);
+                const v = await p.evaluate(fullView);
+                await p.keyboard.press('ArrowRight');
+                await viewRest(p);
+                await p.keyboard.press('Escape');
+                const gone = await viewGone(p);
+                const after = await p.evaluate(() => ({ asked: window.__asked, full: Boolean(document.fullscreenElement) }));
+                await ctx.close();
+                check('3. the full view asks for no fullscreen and none is on: it fills the window, as large as the window allows, opened, stepped and closed without a call of requestFullscreen() and with no error',
+                    v.open === 1 && !v.full && viewOff(v, want[0]) === '' && gone && after.asked === 0 && !after.full && errors.length === 0, JSON.stringify({ open: v.open, full: v.full, off: viewOff(v, want[0]), gone, after, errors }));
             }
             // The window changes size while the full view opens (2 Dec 2026, the owner, in a real browser whose switch to the whole
-            // screen lands inside the opening: "the image opens large but off center ... and the proceeding image is partially in
-            // the frame"). Headless Chromium keeps the window's size in fullscreen, so the race is made here by resizing the window
-            // (the Fullscreen API taken away, so that it can be resized): inside the opening animation, just after it, and at rest,
+            // screen, asked for on opening until round 5, landed inside the opening: "the image opens large but off center ... and the
+            // proceeding image is partially in the frame"; a window resized or a phone turned does the same). The race is made here by
+            // resizing the window: inside the opening animation, just after it, and at rest,
             // each to another size. At rest the picture is as large as the new window allows, centred in it to the pixel, the side
             // that limits it on the window's edge, and no other slide's picture is in the window.
             {
