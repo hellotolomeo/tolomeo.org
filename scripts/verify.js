@@ -2113,6 +2113,26 @@ try {
             const movedOn = (await where(movedUnder, 'cell')).seen;
             await cdp.detach();
             const sameOk = hiddenUnder && sameSpot.length === 0 && movedOn;
+            // A rest the pointer began comes to nothing when the content carries its project away from under the still pointer
+            // before the rest is over (its `still()`): at 800 × 600, the pointer comes to the list's second row (its thumbnail out
+            // of view) and, in the same task, the list moves under it by two rows, with the mouseover the browser sends for the
+            // row that comes under it. All three are dispatched in the page, so that the order does not depend on the machine.
+            await open(800, 600);
+            await set((await cols()).gridMax, 0);
+            const carried = await p.evaluate(() => {
+                const rows = document.querySelectorAll('project-index .row');
+                const b = rows[1].querySelector('.years').getBoundingClientRect();
+                const at = { clientX: b.left + 2, clientY: b.top + b.height / 2, bubbles: true };
+                rows[1].querySelector('.years').dispatchEvent(new MouseEvent('mouseover', at));
+                rows[1].querySelector('.years').dispatchEvent(new PointerEvent('pointermove', { ...at, pointerType: 'mouse' }));
+                document.querySelector('project-index .rows').scrollTop = 46;
+                const now = document.elementFromPoint(at.clientX, at.clientY);
+                now.dispatchEvent(new MouseEvent('mouseover', at));
+                return { rested: rows[1].dataset.slug, now: now.closest('[data-slug]')?.dataset.slug };
+            });
+            await quiet();
+            const carriedAway = (await scrolled()).filter(x => x[0] === 'grid');
+            const carriedOk = carried.now && carried.now !== carried.rested && carriedAway.length === 0;
             // Reduced motion: the glide arrives at once (its scroll events all at the place it ends).
             await open(1366, 710, 'reduce');
             const farR = await p.evaluate(() => { const sc = document.querySelector('project-index .scroll').getBoundingClientRect(); const list = document.querySelector('project-index .rows').getBoundingClientRect(); return [...document.querySelectorAll('project-index .row')].find(r => { const b = r.getBoundingClientRect(); const box = document.querySelector(`#cell-${CSS.escape(r.dataset.slug)} .box`)?.getBoundingClientRect(); return b.bottom < list.bottom && box && box.top > sc.bottom + 300; })?.dataset.slug; });
@@ -2166,6 +2186,16 @@ try {
             const tap = await t.evaluate(() => { const r = document.querySelector('project-index .row:not(.child)'); const c = r.querySelector('.clip').getBoundingClientRect(); return { x: c.right + 7, y: c.top + c.height / 2 }; });
             await t.touchscreen.tap(tap.x, tap.y);
             await t.waitForTimeout(QUIET);
+            // And a finger held on a row's date and moved by a few pixels (which Chromium sends to the page as pointermove with
+            // pointerType touch), then lifted with the gesture cancelled: nothing glides either.
+            const cdpT = await tctx.newCDPSession(t);
+            const held = await t.evaluate(() => { const r = document.querySelectorAll('project-index .row')[1].querySelector('.years').getBoundingClientRect(); return { x: r.left + 3, y: r.top + r.height / 2 }; });
+            await cdpT.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: held.x, y: held.y }] });
+            await cdpT.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: held.x + 2, y: held.y + 1 }] });
+            await cdpT.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: held.x + 4, y: held.y + 1 }] });
+            await t.waitForTimeout(QUIET);
+            await cdpT.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+            await t.waitForTimeout(QUIET);
             const touched = await t.evaluate(() => ({ s: window.__scrolls, url: location.pathname, hover: matchMedia('(hover: none)').matches }));
             await tctx.close();
             check(`6. from 720px a rest of ${REST}ms on a row whose thumbnail is out of view glides the grid until the thumbnail is wholly in view, at the nearer edge; the first project to the grid's very top and the last to its very end; a rest on a thumbnail brings its row into view in the list; keyboard focus on a title and on a thumbnail does the same (1366 × 710 and 800 × 600)`,
@@ -2178,10 +2208,12 @@ try {
                 tabbed.length === 0, tabbed.slice(0, 4).join(' | '));
             check('6. a pointermove at the position of the last one starts no glide, one 1px away does (after the list moved under the still pointer; trusted moves sent through the DevTools protocol; 800 × 600)',
                 sameOk, JSON.stringify({ movedUnder, hiddenUnder, sameSpot, movedOn }));
+            check('6. a rest the pointer began glides nothing when the column moved its project away from under the still pointer before the rest was over (the move, the scroll and the browser\'s mouseover dispatched in the page; 800 × 600)',
+                carriedOk, JSON.stringify({ carried, carriedAway }));
             check('6. under prefers-reduced-motion: reduce the column arrives at once, without a glide', reducedOk, JSON.stringify({ farR, jumps: jumps.map(s => s[1]) }));
             if (!filterTried) check(`6. a filter while a rest is pending: ok (with "${tagA}" the rested row did not stay under the pointer with its thumbnail out of view; the check was skipped)`, errors.length === 0, JSON.stringify({ pending, hiddenAfter, errors }));
             else check('6. a filter turned on while a rest is pending (its row still under the pointer, its thumbnail out of view) scrolls nothing and throws nothing', filterOk && errors.length === 0, JSON.stringify({ filtered, errors }));
-            check(`6. below 720px a rest on a row moves neither the window nor a column (390 × 844); at 820px on a screen that cannot hover a tap in a row moves nothing either`,
+            check(`6. below 720px a rest on a row moves neither the window nor a column (390 × 844); at 820px on a screen that cannot hover a tap in a row, and a finger held on a row and moved, move nothing either`,
                 phone.length === 0 && touched.s.length === 0 && touched.url === '/' && touched.hover, JSON.stringify({ phone, touched }));
         }
 
@@ -2309,6 +2341,36 @@ try {
                 viaNext = await read();
                 want('after next, the project last seen', viaNext.on === [`cell-${s}`, `row-${s}`].join() && viaNext.seen?.every(Boolean), viaNext);
             } else want('after next', false, 'the first project has no next');
+            // The pointer resting over another row on the return: the mark stays on the project come back from until the pointer
+            // really moves, also through a mouseover for the row under the still pointer (Chromium sends none after the return's
+            // own scrolls, measured, so the check dispatches the one an engine might send); a 1px move hands the mark to that row.
+            {
+                await p.goto(`${base}/`);
+                await ready();
+                const d = await p.evaluate(() => { document.querySelector('project-index .rows').scrollTop = 60; const r = document.querySelectorAll('project-index .row')[12]; const b = r.querySelector('.years').getBoundingClientRect(); return { slug: r.dataset.slug, x: Math.round(b.left + 3), y: Math.round(b.top + b.height / 2) }; });
+                await p.mouse.move(d.x, d.y, { steps: 2 });
+                await p.mouse.click(d.x, d.y);
+                await p.waitForURL(/\/projects\/.+\//);
+                await p.focus('.neighbours .next');
+                await p.keyboard.press('Enter');
+                await p.waitForURL(u => /\/projects\//.test(u.pathname) && !u.pathname.includes(`/${d.slug}/`));
+                const now = new URL(p.url()).pathname.split('/')[2];
+                await p.focus('.back a');
+                await p.keyboard.press('Enter');
+                await p.waitForURL(`${base}/`);
+                await ready();
+                await p.waitForFunction((s) => document.getElementById(`row-${s}`)?.classList.contains('on'), now, { timeout: 5000 }).catch(() => {});
+                const parked = await p.evaluate(([x, y]) => {
+                    const under = document.elementFromPoint(x, y);
+                    under.dispatchEvent(new MouseEvent('mouseover', { clientX: x, clientY: y, bubbles: true }));
+                    return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r({ under: under.closest('[data-slug]')?.dataset.slug, on: document.querySelector('project-index .row.on')?.dataset.slug ?? '' }))));
+                }, [d.x, d.y]);
+                await p.mouse.move(d.x + 1, d.y);
+                await p.waitForFunction((s) => document.getElementById(`row-${s}`)?.classList.contains('on'), parked.under, { timeout: 5000 }).catch(() => {});
+                const after = await p.evaluate(() => document.querySelector('project-index .row.on')?.dataset.slug ?? '');
+                want('the pointer resting over another row on the return', parked.under && parked.under !== now && parked.on === now && after === parked.under, { opened: d.slug, now, parked, after });
+                await p.mouse.move(1, 1);
+            }
             // A reload restores nothing; nor does a later plain visit; nor a page reached from About.
             const plain = async (name, go) => {
                 await p.goto(`${base}/`);
