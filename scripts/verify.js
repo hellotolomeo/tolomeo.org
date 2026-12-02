@@ -6137,7 +6137,32 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await page.evaluate((slug) => document.querySelector(`#cell-${slug}`).focus({ preventScroll: true }), slug);
             await page.waitForTimeout(50);
             const focused = await colours();
+            // The owner, 2 Dec 2026: "why are some frame boxes darker than others?" A thumbnail that keeps focus (it was
+            // clicked, or the page came back to it) while another is pointed at is no longer the highlighted one: its title
+            // is back in the caption colour and its shadow the usual one, and only the one pointed at shows the highlight.
+            const second = await page.evaluate(() => document.querySelectorAll('project-index .cell')[1]?.dataset.slug);
+            await page.hover(`#cell-${second}`);
+            await page.waitForFunction((slug) => getComputedStyle(document.querySelector(`#cell-${slug} .box`)).boxShadow.includes('8px 2px'), second, { timeout: 3000 }).catch(() => {});
+            await page.waitForFunction(([slug, rest]) => getComputedStyle(document.querySelector(`#cell-${slug} .box`)).boxShadow === rest, [slug, SHADOW], { timeout: 3000 }).catch(() => {});
+            const stale = await page.evaluate(([slug, second]) => {
+                const cells = [...document.querySelectorAll('project-index .cell')];
+                const linkish = getComputedStyle(document.querySelector(`#cell-${second} .name`)).color;
+                return {
+                    focus: document.activeElement?.id === `cell-${slug}`,
+                    name: getComputedStyle(document.querySelector(`#cell-${slug} .name`)).color,
+                    shadow: getComputedStyle(document.querySelector(`#cell-${slug} .box`)).boxShadow,
+                    other: linkish,
+                    otherShadow: getComputedStyle(document.querySelector(`#cell-${second} .box`)).boxShadow,
+                    named: cells.filter(c => getComputedStyle(c.querySelector('.name')).color === linkish).map(c => c.dataset.slug).join(','),
+                    strong: cells.filter(c => getComputedStyle(c.querySelector('.box') ?? c).boxShadow.includes('8px 2px')).map(c => c.dataset.slug).join(','),
+                    cells: cells.filter(c => c.classList.contains('on')).map(c => c.dataset.slug).join(','),
+                };
+            }, [slug, second]);
             await page.evaluate(() => document.activeElement.blur());
+            await away();
+            check('7. a thumbnail that keeps focus while another is pointed at is not highlighted: its title is back in the caption colour and its shadow the usual one; only the thumbnail pointed at has the link colour and the stronger shadow',
+                stale.focus && stale.name === type.caption.split(' / ').at(-1) && stale.shadow === SHADOW && stale.other === type.link && stale.otherShadow === SHADOW_ON
+                && stale.named === second && stale.strong === second && stale.cells === second, JSON.stringify({ ...stale, slug, second }));
             check('7. pointing at a thumbnail or focusing it turns its title the link colour, highlights its row and its own cell, and touches nothing else',
                 rest.name !== rest.title && rest.on === '' && rest.cells === ''
                 && pointed.name === type.link && pointed.name === pointed.title && pointed.on === slug && pointed.cells === slug

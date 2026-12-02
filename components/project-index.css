@@ -205,7 +205,7 @@ project-index .tag:hover {
     margin-top: 16px;
   }
 
-  project-index .cell:is(:hover, :focus) .name {
+  project-index .cell:is(.on, :hover) .name {
     color: var(--link);
   }
 
