@@ -207,8 +207,22 @@ async function show(frame) {
     pswp.on('afterInit', place);
 
     // While the full view is open the page behind it stays as it is: the keys that would scroll it.
+    // Tab stays inside: from its last control it goes to the first, and Shift+Tab from the first to the
+    // last (PhotoSwipe only takes focus back once it has reached something else, and the page's <body>
+    // is no such thing).
     const hold = (e) => {
-        if (e.ctrlKey || e.altKey || e.metaKey || !HELD.has(e.key)) return;
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+        if (e.key === 'Tab') {
+            const stops = [...pswp.element.querySelectorAll('button')].filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+            const at = stops.indexOf(document.activeElement);
+            if (!stops.length) e.preventDefault();
+            else if (e.shiftKey ? at <= 0 : at === stops.length - 1) {
+                e.preventDefault();
+                stops[e.shiftKey ? stops.length - 1 : 0].focus();
+            }
+            return;
+        }
+        if (!HELD.has(e.key)) return;
         if (e.key === ' ' && e.target.closest?.('button')) return;
         if ((e.key === 'Home' || e.key === 'End') && row?.contains(e.target)) return;
         e.preventDefault();

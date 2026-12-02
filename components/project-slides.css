@@ -22,7 +22,7 @@ project-slides .slide {
   --fw: min(var(--w), var(--h) * var(--a, 1.5));
   display: grid;
   grid-template-columns: var(--arrow) minmax(0, 1fr) var(--arrow);
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   align-content: start;
   align-items: center;
   box-sizing: content-box;
@@ -53,7 +53,7 @@ project-slides .frame img[width=""] {
 
 project-slides .arrow {
   position: relative;
-  grid-row: 2;
+  grid-row: 3;
   display: grid;
   place-items: center;
   width: var(--arrow);
@@ -112,9 +112,15 @@ project-slides .arrow:focus-visible svg {
   outline-offset: 6px;
 }
 
+project-slides .dots {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 4px;
+}
+
 project-slides .caption {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 3;
   align-self: start;
   margin: 14px 0 8px;
   padding: 0 2px;
@@ -131,9 +137,10 @@ project-slides:defined .slide:not(.current) {
 
 project-slides:defined .frame {
   cursor: zoom-in;
+  touch-action: pan-y pinch-zoom;
 }
 
-project-slides:not(:defined) :is(.arrow, .status) {
+project-slides:not(:defined) :is(.arrow, .status, .dots) {
   display: none;
 }
 
@@ -160,7 +167,12 @@ project-slides:not(:defined) .slide:not(:first-child) {
   }
 
   project-slides:not(:defined) .slide:first-child:not(:only-child) {
-    grid-template-rows: auto minmax(52px, auto);
+    grid-template-rows: auto auto minmax(52px, auto);
+  }
+
+  project-slides:not(:defined) .slide:first-child .dots {
+    display: flex;
+    visibility: hidden;
   }
 }
 
@@ -177,19 +189,49 @@ project-slides:not(:defined) .slide:not(:first-child) {
     padding-bottom: 20px;
   }
 
-  .has-previous project-slides .slide:not(:only-child) {
-    --fw: min(var(--w), max(min(var(--h) * var(--a, 1.5), var(--w) - 60px), (var(--h) - 48px) * var(--a, 1.5)));
+  .has-previous project-slides .slide {
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    --side: max(var(--arrow), 60px - (var(--w) - var(--fw)));
   }
 
-  .has-previous project-slides .arrow {
-    align-self: stretch;
-    height: auto;
-    min-height: 44px;
-    max-height: calc(52.5px + max(0px, var(--w) - var(--fw) - 59px) * 1000);
+  project-slides:not(:defined) .slide:first-child:not(:only-child) {
+    grid-template-rows: auto auto auto;
+  }
+
+  project-slides .arrow {
+    grid-row: 1;
+    width: 44px;
+    margin: 0;
+    z-index: 1;
+  }
+
+  project-slides .prev {
+    justify-self: start;
+    justify-items: center;
+  }
+
+  project-slides .next {
+    justify-self: end;
+    justify-items: center;
   }
 
   project-slides .arrow::before {
-    content: none;
+    top: 6px;
+    bottom: auto;
+    left: 6px;
+    right: auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--ground);
+  }
+
+  project-slides .arrow svg {
+    position: relative;
+  }
+
+  project-slides .dots {
+    grid-column: 2;
   }
 
   project-slides .caption {
@@ -200,3 +242,18 @@ project-slides:not(:defined) .slide:not(:first-child) {
   }
 }
 
+@media (min-width: 900px) and (hover: hover) {
+  project-slides .arrow {
+    opacity: 0;
+  }
+
+  project-slides:is(:hover, :focus-within) .arrow {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 900px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  project-slides .arrow {
+    transition: opacity 0.2s;
+  }
+}

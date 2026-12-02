@@ -56,9 +56,6 @@ export function loadContent({ root, images, config, log = () => {} }) {
         p.nextSlug = after?.slug ?? '';
         p.nextTitle = after?.title ?? '';
         p.nextHref = after?.href ?? '';
-        // How wide a photo is shown depends on whether the page has a "previous" in its corner
-        // (slideSizes), so every photo's `sizes` is written now that this is known.
-        for (const set of p.sets) for (const s of set.slides) s.sizes = slideSizes(s, set.slides.length > 1 && Boolean(before));
     });
 
     const tags = [...new Set(projects.flatMap(p => p.tags))].sort((a, b) => a.localeCompare(b));
@@ -255,9 +252,8 @@ export function coverSizes(c) {
 }
 
 // One photo of a project page, as the project-slides component prints it; `caption` is HTML.
-// Its `sizes` is filled in by loadContent() once the project's place in the Index is known.
 function slide(g, caption) {
-    return { src: g.src, srcset: g.srcset, webp: g.webp, sizes: '', width: g.width, height: g.height, alt: g.alt, caption };
+    return { src: g.src, srcset: g.srcset, webp: g.webp, sizes: slideSizes(g), width: g.width, height: g.height, alt: g.alt, caption };
 }
 
 // An image value → { key, src, srcset, webp, small, smallWebp, width, height, alt }, or null.
@@ -306,20 +302,16 @@ const aspect = (pic) => (pic?.width && pic?.height ? Math.round((pic.width / pic
 // before any stylesheet is read. Below 900px: the page less 24px on either side, and the window's
 // height less the 95px header and the 111.86px kept under the photo: a row with a caption of two
 // lines and the first two lines of the project's information after it (CLAUDE.md, "A set's
-// measures"), so that even a low window shows that there is text. From 900px the photos are the
+// measures"), so that even a low window shows that there is text (in a set of several photos the
+// dots take 28px of it: the photos keep their size). From 900px the photos are the
 // left half of the page: the page less its 34px paddings and the 17px between the halves, halved
-// (50vw - 42.5px), and the height less the 71px header and the caption's 70px. There a photo that
-// may have a chevron at its lower left corner (it has others in its set) on a page that has the
-// word "previous" in the window's lower left corner (every project but the first) keeps clear of
-// that word (`cornered`): it either ends 60px before the half's left edge or is 48px less tall,
-// whichever leaves it larger.
-function slideSizes(g, cornered) {
+// (50vw - 42.5px), and the height less the 71px header and the caption's 70px. (Until 2 Dec 2026 a
+// photo on a page with "previous" in its corner kept clear of that word, `cornered`; the chevrons
+// are on the photo's edges since, and every photo is as large as its room.)
+function slideSizes(g) {
     const a = aspect(g) ?? 1.5;
     const narrow = `min(calc(100vw - 48px), calc((100vh - 206.86px) * ${a}))`;
-    const tall = `calc((100vh - 141px) * ${a})`;
-    const wide = cornered
-        ? `min(calc(50vw - 42.5px), max(min(${tall}, calc(50vw - 102.5px)), calc((100vh - 189px) * ${a})))`
-        : `min(calc(50vw - 42.5px), ${tall})`;
+    const wide = `min(calc(50vw - 42.5px), calc((100vh - 141px) * ${a}))`;
     return `(max-width: 899px) ${narrow}, ${wide}`;
 }
 

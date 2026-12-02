@@ -329,18 +329,16 @@ const plainType = (vw) => (vw >= 720 ? '12.5px / 15.2px / 300' : '14.5px / 18px 
 // between the halves, halved) and the window's height less the header and the caption's room; below 900px
 // the page less 24px on either side, and the same of the height.
 const roomOf = (vw, vh) => { const d = pageOf(vw); return { width: d.wide ? (vw - 2 * d.side - d.between) / 2 : vw - 2 * d.side, height: Math.max(160, vh - d.head - d.cap) }; };
-// The words "previous" and "next" are fixed in the window's lower corners from 900px. A photo with others in
-// its set may have a chevron at its lower left corner, where "previous" is on every page but the first
-// project's: such a photo (`cornered`) ends at least CLEAR px before the half's left edge or is at least
-// LOWER px less tall than the room, whichever leaves it larger. A photo alone in its set has no chevron,
-// the first project no "previous": those are simply as large as fits.
-const CLEAR = 60;
-const LOWER = 48;
-const photoWidth = (a, vw, vh, cornered) => {
+// Every photo is as large as fits its room (until 2 Dec 2026 a photo with others in its set on a page with
+// "previous" kept its lower left chevron clear of that word, `cornered`; the chevrons are on the photo's
+// edges from 900px since).
+const photoWidth = (a, vw, vh) => {
     const room = roomOf(vw, vh);
-    if (vw >= WIDE && cornered) return Math.min(room.width, Math.max(Math.min(room.height * a, room.width - CLEAR), (room.height - LOWER) * a));
     return Math.min(room.width, room.height * a);
 };
+// From 900px on a page with "previous" the row under a photo (its dots and its caption) keeps a side column of
+// at least CLEAR px from the half's left edge: the word ends 48.4px into the half, so 11.6px of air are left.
+const CLEAR = 60;
 // The width a project photo's `sizes` promises (as sizesPx above, which does not read max()).
 const slideSizesPx = (sizes, vw, vh) => {
     const entries = [];
@@ -1057,7 +1055,7 @@ const lie = (page) => page.evaluate(() => {
     const type = (el) => { const s = getComputedStyle(el); return [s.fontSize, s.lineHeight, s.fontWeight].join(' / '); };
     // The element itself is what is at its middle: nothing lies over it.
     const onTop = (el) => { const b = el.getBoundingClientRect(); const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(at) && (at === el || el.contains(at)); };
-    const chevron = (el) => (seen(el) ? { ...box(el), drawing: box(el.querySelector('svg')), colour: getComputedStyle(el).color } : null);
+    const chevron = (el) => (seen(el) ? { ...box(el), drawing: box(el.querySelector('svg')), colour: getComputedStyle(el).color, backing: [getComputedStyle(el, '::before').backgroundColor, getComputedStyle(el, '::before').borderRadius, box(el).width ? getComputedStyle(el, '::before').width : ''].join(' ') } : null);
     const word = (side) => {
         const a = document.querySelector(`#project-info .neighbours .${side}`);
         if (!a) return null;
@@ -1075,6 +1073,7 @@ const lie = (page) => page.evaluate(() => {
         iw: innerWidth,
         wide: document.documentElement.scrollWidth,
         mouse: matchMedia('(hover: hover) and (pointer: fine)').matches,
+        ground: getComputedStyle(document.body).backgroundColor,
         snap: getComputedStyle(document.documentElement).scrollSnapType,
         head: box(document.querySelector('.project-head')),
         headOnTop: onTop(document.querySelector('.back a')) && onTop(document.querySelector('.project-head h1 a')),
@@ -1105,6 +1104,7 @@ const lie = (page) => page.evaluate(() => {
                 prev: chevron(now?.querySelector('.prev')),
                 next: chevron(now?.querySelector('.next')),
                 caption: seen(caption) ? { ...box(caption), type: type(caption), colour: getComputedStyle(caption).color } : null,
+                dots: seen(now?.querySelector('.dots')) ? { ...box(now.querySelector('.dots')), dots: [...now.querySelectorAll('.dot')].map(box) } : null,
             };
         }),
         info: box(info),
@@ -1131,38 +1131,34 @@ const infoOff = (at) => {
     if (at.vw >= WIDE && at.line && Math.abs(at.line.top - 75) > 0.5) off.push(`the facts' first line at ${at.line.top}, not 75`);
     return off.join('; ');
 };
-// What the design gives the current photo of a set, and the row under it (components/project-slides.css).
+// What the design gives the current photo of a set, and what is under it (components/project-slides.css).
 // The photo is as large as fits its room (roomOf, photoWidth): the side that limits it is exactly on its
 // limit. It has no border, its picture fills its box (stretched over it, `object-fit: fill`), the shadow
 // lies directly around it, and its `sizes` says its width. It stands at the top of its set: from 900px
 // with its right edge at the page's centre less half the 17px between the halves, below 900px in the
-// middle of the page. Under it one row: the caption (12px under the photo from 900px, 14px below), and
-// at either end of the row a chevron in a column of its own (36px from 900px, 26px below): from 900px the
-// row is as wide as the photo, below 900px as the page less 24px on either side, so there the chevrons are
-// at the page's edges whatever the photo. The chevron's drawing is 12.4 × 14.3 at the row's very end.
-// A chevron is 44px tall, in the middle of the row's height, so its drawing is beside the middle of the
-// caption. From 900px on a page that has "previous" in its corner it starts 8px under the photo and is as
-// tall as the row (its drawing still beside the caption's middle), and beside a photo that reaches into
-// that corner (within 59px of the half's left edge) it is 52.5px at most: its drawing is then no lower
-// than beside a caption of three lines, however long the caption.
-// A set is as tall as its photo and that row (below 900px since 1 Dec 2026: it was at least the window less
-// the header, so that the information never showed while a set was at rest). From
-// 900px a set that is alone on its page ends where the row ends, so that nothing under the row makes the
-// page longer than what is on it (the design's 20px under the row made a page scroll by 2px with all of it
-// in the window); one of several sets ends 20px under its row, which is what parts it from the next (the
-// last of them 52px more, on a page with "previous").
-// Returns what is off, or ''.
+// middle of the page. Under it, in a set of several photos, the dots: a 24px row 4px under the photo, one
+// 24px dot per photo at most (narrower where the row has no room), centred; below 900px as wide as the
+// row, from 900px between its side columns. Then the caption's row: the caption (14px under the dots, or
+// the photo, below 900px; 12px from 900px) between two side columns (26px below 900px, 36px from 900px,
+// and from 900px on a page with "previous" as wide as keeps the caption and the dots CLEAR px from the
+// half's left edge). The row is as wide as the photo from 900px and as the page less 24px on either side
+// below 900px. Below 900px the chevrons are in that row's side columns, at its very ends, 44px tall in the
+// middle of the row (52px with the 8px above them); from 900px they are on the photo, 44 × 44 at its left and
+// right edges in the middle of its height, their drawing in the middle of a 32px disc of the ground colour.
+// The chevron's drawing is 12.4 × 14.3 in the link colour.
+// A set is as tall as its photo, its dots and that row. From 900px a set that is alone on its page ends where
+// the row ends; one of several sets ends 20px under its row (the last of them 52px more, on a page with
+// "previous"). Returns what is off, or ''.
 const offDesign = (set, at) => {
     const d = pageOf(at.vw);
     const near = (a, b, by = 0.5) => Math.abs(a - b) <= by;
     const off = [];
     if (!set.frame) return 'no photo shown';
     const room = roomOf(at.vw, at.vh);
-    const cornered = set.count > 1 && Boolean(at.prev);
-    const width = photoWidth(set.a, at.vw, at.vh, cornered);
+    const width = photoWidth(set.a, at.vw, at.vh);
     const frame = { width, height: width / set.a };
     if (!near(set.frame.width, frame.width) || !near(set.frame.height, frame.height)) off.push(`photo ${set.frame.width}×${set.frame.height}, not ${frame.width}×${frame.height}`);
-    const limits = [[set.frame.width, room.width], [set.frame.height, room.height], ...(d.wide && cornered ? [[set.frame.width, room.width - CLEAR], [set.frame.height, room.height - LOWER]] : [])];
+    const limits = [[set.frame.width, room.width], [set.frame.height, room.height]];
     if (!limits.some(([side, limit]) => Math.abs(side - limit) <= EXACT)) off.push(`photo ${set.frame.width}×${set.frame.height} reaches none of its limits in ${room.width}×${room.height}`);
     if (set.frame.width > room.width + EXACT || set.frame.height > room.height + EXACT) off.push(`photo ${set.frame.width}×${set.frame.height} larger than ${room.width}×${room.height}`);
     if (set.border !== '0px 0px 0px 0px') off.push(`a border (${set.border})`);
@@ -1180,37 +1176,60 @@ const offDesign = (set, at) => {
     const row = d.wide ? { left: set.frame.left, right: set.frame.right } : { left: d.side, right: at.vw - d.side };
     if (!near(set.slide.left, row.left) || !near(set.slide.right, row.right)) off.push(`the row under the photo from ${set.slide.left} to ${set.slide.right}, not ${row.left} to ${row.right}`);
     if (!near(set.left, d.wide ? d.side : 0) || !near(set.width, d.wide ? room.width : at.vw)) off.push(`set from ${set.left}, ${set.width} wide`);
-    const tall = Math.max(set.prev || set.next ? 52 : 0, set.caption ? set.caption.height + d.under + 8 : 0);
+    const column = d.wide && at.prev ? Math.max(d.chevron, CLEAR - (room.width - set.frame.width)) : d.chevron;
+    // The dots.
+    let below = set.frame.bottom;
+    if (set.count > 1) {
+        const g = set.dots;
+        const span = d.wide ? { left: row.left + column, right: row.right - column } : row;
+        if (!g) off.push('no dots');
+        else {
+            const each = Math.min(24, (span.right - span.left) / set.count);
+            if (!near(g.top, set.frame.bottom + 4) || !near(g.height, 24) || !near(g.left, span.left) || !near(g.right, span.right)) off.push(`the dots' row from ${g.left} to ${g.right}, ${g.top - set.frame.bottom} under the photo, not ${span.left} to ${span.right}, 4 under`);
+            if (g.dots.length !== set.count || g.dots.some(b => !near(b.width, each, 0.05) || !near(b.height, 24)) || !near((g.dots[0].left + g.dots.at(-1).right) / 2, (span.left + span.right) / 2)) off.push(`${g.dots.length} dots of ${g.dots.map(b => b.width.toFixed(1)).join(', ')}px, not ${set.count} of ${each.toFixed(1)}px, centred`);
+            below = g.bottom;
+        }
+    } else if (set.dots) off.push('dots for a photo alone in its set');
+    const chevrons = !d.wide && (set.prev || set.next);
+    const tall = Math.max(chevrons ? 52 : 0, set.caption ? set.caption.height + d.under + 8 : 0);
     if (set.caption) {
-        if (!near(set.caption.top - set.frame.bottom, d.under)) off.push(`caption ${set.caption.top - set.frame.bottom} under the photo, not ${d.under}`);
-        if (!near(set.caption.left, row.left + d.chevron) || !near(set.caption.right, row.right - d.chevron)) off.push(`caption from ${set.caption.left} to ${set.caption.right}, not between the chevrons' columns (${row.left + d.chevron} to ${row.right - d.chevron})`);
+        if (!near(set.caption.top - below, d.under)) off.push(`caption ${set.caption.top - below} under the ${set.count > 1 ? 'dots' : 'photo'}, not ${d.under}`);
+        if (!near(set.caption.left, row.left + column) || !near(set.caption.right, row.right - column)) off.push(`caption from ${set.caption.left} to ${set.caption.right}, not between the side columns (${row.left + column} to ${row.right - column})`);
         if (set.caption.type !== d.caption) off.push(`caption ${set.caption.type}`);
     }
     if (set.count > 1 && !set.prev && !set.next) off.push('no chevron');
     for (const arrow of [set.prev, set.next]) {
         if (!arrow) continue;
         const name = arrow === set.prev ? 'left' : 'right';
-        if (!near(arrow.width, d.chevron) || (arrow === set.prev ? !near(arrow.left, row.left) : !near(arrow.right, row.right))) off.push(`${name} chevron from ${arrow.left} to ${arrow.right}, not at the row's end`);
-        // A chevron is 44px tall in the middle of the row's height. From 900px on a page with "previous" it is as tall as the row
-        // instead (its drawing in the same place), and beside a photo that comes within 59px of the half's left edge 52.5px at most.
-        const most = room.width - set.frame.width < 59 ? 52.5 : Infinity;
-        const want = d.wide && at.prev ? { top: set.frame.bottom + 8, height: Math.min(most, Math.max(44, tall - 8)) } : { top: set.frame.bottom + (tall - 52) / 2 + 8, height: 44 };
-        if (!near(arrow.top, want.top) || !near(arrow.height, want.height)) off.push(`${name} chevron ${arrow.top - set.frame.bottom} under the photo and ${arrow.height} tall, not ${want.top - set.frame.bottom} and ${want.height}`);
         const g = arrow.drawing;
-        if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05) || (arrow === set.prev ? !near(g.left, arrow.left, 0.05) : !near(g.right, arrow.right, 0.05)) || !near(g.top + g.height / 2, arrow.top + arrow.height / 2, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height} at ${g.left - arrow.left}, ${g.top - arrow.top} in its column`);
+        if (d.wide) {
+            if (!near(arrow.width, 44) || !near(arrow.height, 44) || (arrow === set.prev ? !near(arrow.left, set.frame.left) : !near(arrow.right, set.frame.right)) || !near(arrow.top + 22, set.frame.top + set.frame.height / 2)) off.push(`${name} chevron ${arrow.width}×${arrow.height} from ${arrow.left} to ${arrow.right}, ${arrow.top - set.frame.top} down the photo, not 44 × 44 on its ${name} edge in the middle of its height`);
+            if (!near(g.left + g.width / 2, arrow.left + 22, 0.05) || !near(g.top + g.height / 2, arrow.top + 22, 0.05)) off.push(`${name} chevron's drawing not in the middle of its button`);
+            if (arrow.backing !== `${at.ground} 50% 32px`) off.push(`${name} chevron's backing ${arrow.backing}, not a 32px disc of ${at.ground}`);
+        } else {
+            if (!near(arrow.width, d.chevron) || (arrow === set.prev ? !near(arrow.left, row.left) : !near(arrow.right, row.right))) off.push(`${name} chevron from ${arrow.left} to ${arrow.right}, not at the row's end`);
+            const want = below + (tall - 52) / 2 + 8;
+            if (!near(arrow.top, want) || !near(arrow.height, 44)) off.push(`${name} chevron ${arrow.top - below} under the ${set.count > 1 ? 'dots' : 'photo'} and ${arrow.height} tall, not ${want - below} and 44`);
+            if (arrow === set.prev ? !near(g.left, arrow.left, 0.05) : !near(g.right, arrow.right, 0.05)) off.push(`${name} chevron's drawing at ${g.left - arrow.left} in its column, not at the row's end`);
+            if (!near(g.top + g.height / 2, arrow.top + arrow.height / 2, 0.05)) off.push(`${name} chevron's drawing not in the middle of its button`);
+        }
+        if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height}`);
         if (arrow.colour !== 'rgb(153, 86, 122)') off.push(`${name} chevron ${arrow.colour}`);
     }
-    const height = d.wide ? frame.height + tall + (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : frame.height + tall;
+    const dots = set.count > 1 ? 28 : 0;
+    const height = frame.height + dots + tall + (d.wide ? (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : 0);
     if (!near(set.height, height)) off.push(`set ${set.height} tall, not ${height}`);
     return off.join('; ');
 };
-// Nothing of a set's current photo, its caption and its chevrons lies over another of them or outside the page,
-// and the row under the photo ends before whatever follows the set. Returns what is off, or ''.
+// Nothing of a set's current photo, its dots, its caption and its chevrons lies over another of them or outside the page
+// (from 900px the chevrons lie on the photo by design, and on nothing else), and all of it is inside its set. Returns what
+// is off, or ''.
 const overlapping = (set, at) => {
     const off = [];
     const over = (a, b) => a && b && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-    const parts = [['photo', set.frame], ['caption', set.caption], ['left chevron', set.prev], ['right chevron', set.next]].filter(([, b]) => b);
-    for (let i = 0; i < parts.length; i++) for (let k = i + 1; k < parts.length; k++) if (over(parts[i][1], parts[k][1])) off.push(`the ${parts[i][0]} and the ${parts[k][0]} overlap`);
+    const parts = [['photo', set.frame], ['dots', set.dots], ['caption', set.caption], ['left chevron', set.prev], ['right chevron', set.next]].filter(([, b]) => b);
+    const onPhoto = (x, y) => at.vw >= WIDE && [x, y].includes('photo') && [x, y].some(n => n.endsWith('chevron'));
+    for (let i = 0; i < parts.length; i++) for (let k = i + 1; k < parts.length; k++) if (!onPhoto(parts[i][0], parts[k][0]) && over(parts[i][1], parts[k][1])) off.push(`the ${parts[i][0]} and the ${parts[k][0]} overlap`);
     for (const [name, b] of parts) {
         if (b.left < -0.5 || b.right > at.vw + 0.5) off.push(`the ${name} reaches outside the page (${b.left} to ${b.right})`);
         if (b.bottom > set.bottom + 0.5 || b.top < set.top - 0.5) off.push(`the ${name} reaches outside its set`);
@@ -3053,6 +3072,75 @@ try {
             const shown = await page.evaluate(() => [...document.querySelectorAll('project-slides:first-of-type .caption')].filter(c => c.getClientRects().length).map(c => c.textContent.replace(/\s+/g, ' ').trim()));
             check('3. a photo\'s caption shows under it, and only its own', shown.length === 1 && shown[0] === words(firstSet(captioned)[at].caption), shown.join(' | '));
         }
+        // 3. the dots under a photo of a set of several (2 Dec 2026, the owner: "dots should be clickable and arrowable"): one per
+        // photo, named as the status line names a photo, this photo's marked (aria-current) and the one tab stop; a click on a dot
+        // shows that photo; on a dot the left and right arrow keys move one photo (and only one), Home and End to the first and the
+        // last, focus following to the current dot. From 900px the chevrons are on the photo's edges: shown while the set is pointed
+        // at or holds keyboard focus (where the device can hover), and a click on one steps and opens nothing.
+        if (many && firstSet(many).length > 2) {
+            const count = firstSet(many).length;
+            await page.setViewportSize({ width: 1366, height: 710 });
+            await page.goto(`${base}/projects/${many.data.slug}/`);
+            await slidesReady(page);
+            const dotsAt = () => page.evaluate(() => {
+                const set = document.querySelector('project-slides:first-of-type');
+                const slide = set.querySelector('.slide.current');
+                const dots = [...slide.querySelectorAll('.dot')];
+                return {
+                    index: set.state.index,
+                    names: dots.map(d => d.getAttribute('aria-label')),
+                    current: dots.map(d => d.getAttribute('aria-current')),
+                    tabs: dots.map(d => d.tabIndex),
+                    alts: [...set.querySelectorAll('.slide img')].map(i => i.alt),
+                    focus: document.activeElement?.matches('project-slides:first-of-type .slide.current .dot[aria-current="true"]') ?? false,
+                    open: document.querySelectorAll('.pswp').length,
+                };
+            });
+            const dotOff = (v, at) => {
+                const off = [];
+                if (v.index !== at) off.push(`photo ${v.index + 1}, not ${at + 1}`);
+                if (v.names.length !== count || v.names.some((n, i) => n !== `Image ${i + 1} of ${count}: ${v.alts[i]}`)) off.push(`dots named ${v.names.slice(0, 2).join(' | ')}…`);
+                if (v.current.some((c, i) => (i === at ? c !== 'true' : c !== null)) || v.tabs.some((t, i) => t !== (i === at ? 0 : -1))) off.push(`current ${v.current.join(',')}, tabindex ${v.tabs.join(',')}`);
+                return off.join('; ');
+            };
+            const tried = [];
+            const start = await dotsAt();
+            if (dotOff(start, 0)) tried.push(`at the start: ${dotOff(start, 0)}`);
+            await page.click(`${top} .current .dot:nth-child(${count})`);
+            const clicked = await dotsAt();
+            if (dotOff(clicked, count - 1) || clicked.open) tried.push(`a click on the last dot: ${dotOff(clicked, count - 1)} ${clicked.open ? 'and the full view opened' : ''}`);
+            for (const [key, at] of [['Home', 0], ['ArrowRight', 1], ['ArrowRight', 2], ['ArrowLeft', 1], ['End', count - 1]]) {
+                await page.keyboard.press(key);
+                const v = await dotsAt();
+                if (dotOff(v, at) || !v.focus) tried.push(`${key} on a dot: ${dotOff(v, at)}${v.focus ? '' : ', focus not on the current dot'}`);
+            }
+            // One tab stop: Tab from the current dot leaves the dots, Shift+Tab comes back to it.
+            await page.keyboard.press('Tab');
+            const out = await page.evaluate(() => !document.activeElement?.classList.contains('dot'));
+            await page.keyboard.press('Shift+Tab');
+            const back = await dotsAt();
+            check(`3. under a photo of a set of several, one dot per photo, each named "Image n of ${count}: <description>", this photo's marked for a screen reader and the one tab stop; a click on a dot shows that photo; on a dot the arrow keys move one photo, Home and End to the first and the last, focus on the current dot (${many.data.slug})`,
+                tried.length === 0 && out && back.focus, `${tried.join(' | ')}${out ? '' : ' Tab stayed on a dot'}${back.focus ? '' : ' Shift+Tab did not come back to the current dot'}`);
+            // The chevrons on the photo, from 900px: hidden until the set is pointed at, shown while it is or while it holds
+            // keyboard focus; a click on one moves one photo and opens nothing.
+            await page.keyboard.press('Home');
+            await page.evaluate(() => document.activeElement?.blur());
+            await page.mouse.move(1300, 650);
+            const shown = () => page.evaluate(() => [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].map(a => getComputedStyle(a).opacity).join());
+            await page.waitForFunction(() => [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].every(a => getComputedStyle(a).opacity === '0'), null, { timeout: 3000 }).catch(() => {});
+            const away = await shown();
+            await page.hover(`${top} .current .frame`);
+            await page.waitForFunction(() => [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].every(a => getComputedStyle(a).opacity === '1'), null, { timeout: 3000 }).catch(() => {});
+            const over = await shown();
+            await page.click(`${top} .current .next`);
+            const stepped = await dotsAt();
+            await page.mouse.move(1300, 650);
+            await page.focus(`${top} .current .prev`);
+            const focused = await shown();
+            check('3. from 900px the chevrons are on the photo: hidden while the set is not pointed at, shown while it is pointed at or holds keyboard focus; a click on one moves one photo and does not open the full view',
+                away === '0' && over === '1' && stepped.index === 1 && stepped.open === 0 && focused === '1,1', JSON.stringify({ away, over, stepped: [stepped.index, stepped.open], focused }));
+            await page.evaluate(() => document.activeElement?.blur());
+        }
         // The page as the server sent it, parsed again in the page: is the document still that?
         const asSent = () => page.evaluate(async () => {
             const sent = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), 'text/html');
@@ -3305,7 +3393,7 @@ try {
                 return lie(page);
             };
             // Do the two words that are fixed in the window's lower corners lie over anything? The word itself
-            // over a line of a caption or of the information (2px of air), or the link's box within 8px of a
+            // over a line of a caption, a dot or a line of the information (2px of air), or the link's box within 8px of a
             // chevron's drawing. (Over a photo of a later set they may be: the sets pass under them.)
             const covered = () => page.evaluate(() => {
                 const hit = (a, b, air) => a.left < b.right + air && b.left < a.right + air && a.top < b.bottom + air && b.top < a.bottom + air;
@@ -3330,6 +3418,7 @@ try {
                         if (!slide.getClientRects().length) continue;
                         const caption = slide.querySelector('.caption');
                         if (caption && textRects(caption).some(r => hit(word, r, 2))) found.push(`"${name}" over a caption`);
+                        for (const dot of slide.querySelectorAll('.dot')) if (dot.getClientRects().length && hit(word, dot.getBoundingClientRect(), 2)) found.push(`"${name}" over a dot`);
                         for (const svg of slide.querySelectorAll('.arrow svg')) if (svg.getClientRects().length && hit(box, svg.getBoundingClientRect(), 8)) found.push(`"${name}" on a chevron`);
                     }
                     for (const part of document.querySelectorAll('#project-info .facts, #project-info .about')) if (textRects(part).some(r => hit(word, r, 2))) found.push(`"${name}" over the ${part.className === 'facts' ? 'facts' : 'description'}`);
@@ -3346,7 +3435,7 @@ try {
                 const wrong = [];
                 const corners = [];
                 const idle = [];
-                const tally = { photos: 0, upright: 0, lying: 0, alone: 0, bare: 0, long: 0, cleared: 0, wrapped: 0, widest: null, narrowest: null, lone: 0, still: 0 };
+                const tally = { photos: 0, upright: 0, lying: 0, alone: 0, bare: 0, long: 0, dotted: 0, wrapped: 0, widest: null, narrowest: null, lone: 0, still: 0 };
                 for (const p of published) {
                     const counts = setsOf(p).map(set => set.length);
                     if (!counts.length) continue;
@@ -3370,10 +3459,10 @@ try {
                             const off = [set.current === i ? '' : `photo ${set.current + 1} shows`, offDesign(set, at), overlapping(set, at)].filter(Boolean).join('; ');
                             if (off) wrong.push(`${p.data.slug}, set ${n + 1}, photo ${i + 1}: ${off}`);
                             if (d.wide) for (const what of await covered()) corners.push(`${p.data.slug}, set ${n + 1} under the header, photo ${i + 1}: ${what}`);
-                            // From 900px, a page with one set: it is as long as the row under the photo (the caption with the 8px under it, the
-                            // chevrons) or the information makes it, and no longer. How far it scrolls is read from the page and held to that.
+                            // From 900px, a page with one set: it is as long as what is under the photo (the dots, the caption with the 8px
+                            // under it) or the information makes it, and no longer. How far it scrolls is read from the page and held to that.
                             if (d.wide && counts.length === 1) {
-                                const row = Math.max(set.frame.bottom, set.caption ? set.caption.bottom + 8 : 0, set.prev?.bottom ?? 0, set.next?.bottom ?? 0);
+                                const row = Math.max(set.frame.bottom, set.dots?.bottom ?? 0, set.caption ? set.caption.bottom + 8 : 0, set.prev?.bottom ?? 0, set.next?.bottom ?? 0);
                                 const reach = Math.max(0, Math.max(row, at.info.bottom) + at.y - at.vh);
                                 tally.lone++;
                                 if (at.max === 0) tally.still++;
@@ -3385,7 +3474,7 @@ try {
                             if (!set.caption) tally.bare++;
                             else if (set.caption.height / parseFloat(set.caption.type.split(' / ')[1]) > 3.5) tally.long++;
                             const room = roomOf(at.vw, at.vh);
-                            if (Math.abs(photoWidth(set.a, at.vw, at.vh, set.count > 1 && Boolean(at.prev)) - Math.min(room.width, room.height * set.a)) > 0.01) tally.cleared++;
+                            if (set.dots) tally.dotted++;
                             if (!tally.widest || set.a > tally.widest.a) tally.widest = { a: set.a, by: Math.abs(set.frame.width - room.width) <= EXACT ? 'width' : 'height' };
                             if (!tally.narrowest || set.a < tally.narrowest.a) tally.narrowest = { a: set.a, by: Math.abs(set.frame.width - room.width) <= EXACT ? 'width' : 'height' };
                         }
@@ -3507,15 +3596,15 @@ try {
             if (oneSet) {
                 const at = await open(oneSet);
                 const off = [offDesign(at.sets[0], at), await headOff(at)].filter(Boolean).join('; ');
-                check(`3. at 1366 × 710 a project page opens with its photo directly under the 71px header, in the left half of the page and right-aligned to its centre, as large as fits, its caption and chevrons in one row under it; back at the left of the header, the title in the middle of the page (${oneSet.data.slug})`,
+                check(`3. at 1366 × 710 a project page opens with its photo directly under the 71px header, in the left half of the page and right-aligned to its centre, as large as fits, its dots and its caption under it and its chevrons on its edges; back at the left of the header, the title in the middle of the page (${oneSet.data.slug})`,
                     at.sets.length === 1 && off === '' && near(at.sets[0].top, 71) && at.y === 0, off || `${at.sets.length} set, its top at ${at.sets[0].top}, the page at ${at.y}`);
             }
             for (const [width, height] of [[1366, 710], [900, 600]]) {
                 const { wrong, corners, idle, tally } = await sweep(width, height);
-                check(`3. at ${width} × ${height} every photo of every project is as large as fits its half of the page and the window under the header, the side that limits it exactly on its limit, right-aligned to the centre, without a border, the shadow around it, its picture over the whole box, its caption and its chevrons in the row under it and nothing over anything else; its sizes attribute gives its width to the pixel (${told(tally)}; ${tally.cleared} kept clear of "previous": ${CLEAR}px from the half's left edge or ${LOWER}px less tall)`,
+                check(`3. at ${width} × ${height} every photo of every project is as large as fits its half of the page and the window under the header, the side that limits it exactly on its limit, right-aligned to the centre, without a border, the shadow around it, its picture over the whole box, in a set of several photos its dots under it, then its caption between side columns (on a page with "previous" at least ${CLEAR}px from the half's left edge), its chevrons on its edges in the middle of its height, on a disc of the ground colour, and nothing over anything else; its sizes attribute gives its width to the pixel (${told(tally)}; ${tally.dotted} with dots)`,
                     wrong.length === 0 && tally.photos === published.reduce((n, p) => n + photos(p).length, 0), wrong.slice(0, 3).join(' | '));
-                check(`3. at ${width} × ${height} "previous" and "next", fixed in the window's lower corners, lie over no caption, no line of the information and no chevron: with each set directly under the header, for every photo of it, and at the end of the page, on every project page`, corners.length === 0, corners.slice(0, 4).join(' | '));
-                check(`3. at ${width} × ${height} a project page with one set of photos is only as long as the row under its photo, or its information, makes it: nothing under that row adds to the page, so a page whose photo, caption, chevrons and information are all in the window has nothing to scroll (how far the page scrolls, read for each of the ${tally.lone} photos on such pages; with ${tally.still} of them it does not scroll at all)`,
+                check(`3. at ${width} × ${height} "previous" and "next", fixed in the window's lower corners, lie over no caption, no dot, no line of the information and no chevron, every photo as large as its room: with each set directly under the header, for every photo of it, and at the end of the page, on every project page`, corners.length === 0, corners.slice(0, 4).join(' | '));
+                check(`3. at ${width} × ${height} a project page with one set of photos is only as long as what is under its photo, or its information, makes it: nothing under the caption's row adds to the page, so a page whose photo, dots, caption and information are all in the window has nothing to scroll (how far the page scrolls, read for each of the ${tally.lone} photos on such pages; with ${tally.still} of them it does not scroll at all)`,
                     idle.length === 0 && tally.lone > 0, idle.slice(0, 4).join(' | '));
             }
             await page.setViewportSize({ width: 1366, height: 710 });
@@ -3848,6 +3937,7 @@ try {
             {
                 const wrong = [];
                 let tried = 0;
+                let several = 0;
                 for (const [width, height] of [[667, 375], [844, 390]]) {
                     await page.setViewportSize({ width, height });
                     for (const p of published.filter(q => setsOf(q).length === 1)) {
@@ -3863,13 +3953,18 @@ try {
                                 range.selectNodeContents(n);
                                 for (const r of range.getClientRects()) if (r.height > 0 && !tops.some(t => Math.abs(t.top - r.top) < 4)) tops.push({ top: r.top, bottom: r.top + parseFloat(getComputedStyle(n.parentElement).lineHeight) - (parseFloat(getComputedStyle(n.parentElement).lineHeight) - r.height) / 2 });
                             }
-                            return tops.sort((a, b) => a.top - b.top)[1] ?? null;
+                            const sorted = tops.sort((a, b) => a.top - b.top);
+                            return sorted[1] ? { ...sorted[1], first: sorted[0].bottom } : null;
                         });
                         tried++;
-                        if (!second || at.y !== 0 || second.bottom > at.vh + 0.5) wrong.push(`${p.data.slug} at ${width} × ${height}: the information's second line ends at ${second?.bottom} in a window ${at.vh} tall`);
+                        // Under a photo of a set of several the dots take 28px of that room (2 Dec 2026, "photos not 16px shorter":
+                        // the photos keep their size), one line's worth: there the second line ends at most 28px lower.
+                        const extra = set.count > 1 ? 28 : 0;
+                        if (set.count > 1) several++;
+                        if (!second || at.y !== 0 || second.bottom > at.vh + extra + 0.5) wrong.push(`${p.data.slug} at ${width} × ${height}: the information's second line ends at ${second?.bottom} in a window ${at.vh} tall${extra ? ', the dots 28px over it' : ''}`);
                     }
                 }
-                check(`3. below 900px a low window shows that there is text: with the page at its top the information's first two lines are in the window under the photo and a caption of up to two lines (667 × 375 and 844 × 390, ${tried} pages with one set)`, wrong.length === 0 && tried > 0, wrong.slice(0, 4).join(' | '));
+                check(`3. below 900px a low window shows that there is text: with the page at its top the information's first two lines are in the window under the photo and a caption of up to two lines, under a set of several photos and its dots at most 28px lower (667 × 375 and 844 × 390, ${tried} pages with one set, ${several} of them with dots)`, wrong.length === 0 && tried > 0, wrong.slice(0, 4).join(' | '));
                 await page.setViewportSize({ width: 390, height: 844 });
             }
             for (const [width, height] of [[390, 844], [320, 640], [899, 700]]) {
@@ -6715,7 +6810,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 const at = await lie(page);
                 const sets = await page.evaluate(() => [...document.querySelectorAll('project-slides')].map(el => [...el.querySelectorAll('.slide')].map((sl) => {
                     const r = (x) => { if (!x || !x.getClientRects().length) return null; const b = x.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
-                    return { frame: r(sl.querySelector('.frame')), caption: r(sl.querySelector('.caption')), text: sl.querySelector('.caption')?.textContent.replace(/\s+/g, ' ').trim() ?? '', arrows: [...sl.querySelectorAll('.arrow')].filter(a => a.getClientRects().length).length };
+                    return { frame: r(sl.querySelector('.frame')), caption: r(sl.querySelector('.caption')), text: sl.querySelector('.caption')?.textContent.replace(/\s+/g, ' ').trim() ?? '', arrows: [...sl.querySelectorAll('.arrow')].filter(a => a.getClientRects().length).length, dots: [...sl.querySelectorAll('.dot')].filter(a => a.getClientRects().length).length };
                 })));
                 const where = `${p.data.slug} at ${width} × ${height}`;
                 const want = setsOf(p);
@@ -6723,9 +6818,10 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 const flat = sets.flat().filter(sl => sl.frame);
                 if (flat.some((sl, i) => i > 0 && sl.frame.top < (flat[i - 1].caption ?? flat[i - 1].frame).bottom - 0.5)) plain.push(`${where}: a photo is not under the one before and its caption`);
                 if (flat.some(sl => sl.arrows)) plain.push(`${where}: a chevron shows`);
+                if (flat.some(sl => sl.dots)) plain.push(`${where}: a dot shows`);
                 want.flat().forEach((im, i) => { if (flat[i] && (flat[i].text !== (im.caption ? words(im.caption) : '') || (flat[i].caption && (flat[i].caption.top < flat[i].frame.bottom - 0.5 || flat[i].caption.left < flat[i].frame.left - 0.5 - (d.wide ? 0 : width) || flat[i].caption.right > flat[i].frame.right + 0.5 + (d.wide ? 0 : width))))) plain.push(`${where}: photo ${i + 1} has the caption "${flat[i].text.slice(0, 30)}" at ${JSON.stringify(flat[i].caption)}`); });
                 const first = at.sets[0];
-                const wide = photoWidth(first.a, at.vw, at.vh, first.count > 1 && Boolean(at.prev));
+                const wide = photoWidth(first.a, at.vw, at.vh);
                 if (Math.abs(first.frame.width - wide) > 0.5 || Math.abs(first.frame.top - d.head) > 0.5 || Math.abs(d.wide ? first.frame.right - (width / 2 - 8.5) : first.frame.left - (width - wide) / 2) > 0.5) plain.push(`${where}: the first photo is ${first.frame.width} wide from ${first.frame.left}, ${first.frame.top}, not where the script shows it (${wide} wide)`);
                 if (d.wide ? Math.abs(at.info.left - (width / 2 + 8.5)) > 0.5 || Math.abs(at.info.top - d.head) > 0.5 : at.info.top < at.sets.at(-1).bottom - 0.5 || Math.abs(at.info.left) > 0.5) plain.push(`${where}: the information at ${at.info.left}, ${at.info.top}`);
                 if (at.wide > width) plain.push(`${where}: the page is ${at.wide}px wide`);
@@ -6803,7 +6899,7 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             const inOrder = setsShown.every((set, i) => set.under && (i === 0 || set.top >= setsShown[i - 1].bottom));
             check('1. with JavaScript off every photo of every set shows, one under the other, in set order', setsShown.map(set => set.shown).join() === want.join() && inOrder, `${setsShown.map(set => set.shown).join(' + ')} of ${want.join(' + ')}`);
         }
-        check(`3. with JavaScript off a project page is whole in both layouts (390 × 844 and 1366 × 710): every photo of every set, one under the other in set order, each with its own caption under it and no chevron, the first where the script shows it; the information beside the photos from 900px, after them below (${[...new Set([many, multi, single, captioned].filter(Boolean))].map(p => p.data.slug).join(', ')})`, plain.length === 0, plain.slice(0, 4).join(' | '));
+        check(`3. with JavaScript off a project page is whole in both layouts (390 × 844 and 1366 × 710): every photo of every set, one under the other in set order, each with its own caption under it and no chevron and no dot, the first where the script shows it; the information beside the photos from 900px, after them below (${[...new Set([many, multi, single, captioned].filter(Boolean))].map(p => p.data.slug).join(', ')})`, plain.length === 0, plain.slice(0, 4).join(' | '));
         await context.close();
     }
 
@@ -7438,6 +7534,38 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await viewGone(page);
             const x = parseFloat(follows[0]?.match(/translate3d\((-?[\d.]+)px/)?.[1] ?? 'NaN');
             check(`3. on a touch screen a horizontal swipe in the full view follows the finger and goes on to the next photo, and the page's set follows (${many.data.slug})`, x < 0 && swiped.open === 1 && swiped.index === 1 && swiped.page === 1, JSON.stringify({ midway: follows[0], index: swiped.index, page: swiped.page }));
+        }
+        // A swipe on the page's photo (2 Dec 2026): sideways it steps to the next photo when the finger lifts, and back; the page
+        // does not scroll for it; up or down it scrolls the page as ever and steps nothing; a tap still opens the full view.
+        if (many && firstSet(many).length > 2) {
+            await page.goto(`${base}/projects/${many.data.slug}/`);
+            await slidesReady(page);
+            await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+            await rest(page);
+            const cdp = await context.newCDPSession(page);
+            const at = await page.evaluate(() => { const r = document.querySelector('project-slides .slide.current .frame').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+            const drag = async (dx, dy) => {
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+                for (let k = 1; k <= 8; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x + (dx * k) / 8, y: at.y + (dy * k) / 8 }] });
+                await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await rest(page);
+                return page.evaluate(() => ({ index: document.querySelector('project-slides').state.index, y: scrollY, open: document.querySelectorAll('.pswp').length, touch: getComputedStyle(document.querySelector('project-slides .slide.current .frame')).touchAction }));
+            };
+            const left = await drag(-120, 6);
+            const right = await drag(120, -4);
+            const up = await drag(4, -200);
+            check(`3. on a touch screen a sideways swipe on the page's photo steps to the next photo when the finger lifts and a swipe the other way back, without scrolling the page or opening the full view; a swipe up scrolls the page and steps nothing (touch-action pan-y pinch-zoom; ${many.data.slug})`,
+                left.index === 1 && left.y === 0 && left.open === 0 && right.index === 0 && right.open === 0 && up.index === 0 && up.y > 50 && up.open === 0 && left.touch === 'pan-y pinch-zoom', JSON.stringify({ left, right, up }));
+        }
+        // From 900px on a screen that cannot hover the chevrons on the photo are always shown.
+        if (many && firstSet(many).length > 1) {
+            const tablet = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+            const t = await tablet.newPage();
+            await t.goto(`${base}/projects/${many.data.slug}/`);
+            await slidesReady(t);
+            const seen = await t.evaluate(() => ({ hover: matchMedia('(hover: hover)').matches, wide: document.documentElement.clientWidth, opacity: [...document.querySelectorAll('project-slides:first-of-type .slide.current .arrow')].map(a => getComputedStyle(a).opacity).join() }));
+            await tablet.close();
+            check('3. from 900px on a screen that cannot hover the chevrons on the photo are shown without pointing at the set (1024 × 768, touch)', !seen.hover && seen.wide >= 900 && seen.opacity !== '' && seen.opacity.split(',').every(o => o === '1'), JSON.stringify(seen));
         }
         // The same on a page of text with one picture: a tap on the picture opens it, a tap on "Close" closes it.
         {
