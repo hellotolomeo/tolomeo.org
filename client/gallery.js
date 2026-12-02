@@ -1,8 +1,8 @@
 // The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
 // picture marked `data-zoom` opens it over the page, filling the browser's window (never the whole
-// screen), the picture as large as the window allows, its dots and caption on a bar over its lower
-// edge; in a set of several photos it steps through the set (its arrows, the left / right keys, a
-// swipe, its dots) and the page's set follows, so closing lands on the photo last seen. It is
+// screen), the picture as large as the window allows, its caption on a bar over its lower edge; in
+// a set of several photos it steps through the set (its arrows, the left / right keys, a swipe) and
+// the page's set follows, so closing lands on the photo last seen. It is
 // PhotoSwipe's core (lib/vendor/photoswipe.min.js, its stylesheet beside it), fetched the first time
 // the pointer comes onto a picture or presses it; until then nothing here runs but the listeners, and
 // the page's HTML is not touched. What stays after closing: the one <link> to PhotoSwipe's stylesheet.
@@ -64,32 +64,6 @@ function item(frame) {
     };
 }
 
-// The dots: one per photo, the current one marked; one tab stop, the arrow keys, Home and End move
-// along them. The same drawing and names as the dots under a photo on the page.
-function dots(count, names, go) {
-    const row = document.createElement('div');
-    row.className = 'dots';
-    for (let i = 0; i < count; i++) {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'dot';
-        dot.setAttribute('aria-label', `Image ${i + 1} of ${count}: ${names[i]}`);
-        dot.addEventListener('click', () => go(i));
-        row.append(dot);
-    }
-    return row;
-}
-
-function mark(row, index) {
-    const had = row.contains(document.activeElement);
-    [...row.children].forEach((dot, i) => {
-        dot.tabIndex = i === index ? 0 : -1;
-        if (i === index) dot.setAttribute('aria-current', 'true');
-        else dot.removeAttribute('aria-current');
-    });
-    if (had) row.children[index]?.focus();
-}
-
 async function show(frame) {
     if (busy || document.querySelector('.pswp')) return;
     busy = true;
@@ -100,10 +74,8 @@ async function show(frame) {
     const set = frame.closest('project-slides');
     const frames = set ? [...set.querySelectorAll('.frame')] : [frame];
     const items = frames.map(item);
-    const several = items.length > 1;
     const fadeFor = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
     let under = null;
-    let row = null;
     let text = null;
 
     const pswp = new PhotoSwipe({
@@ -160,13 +132,13 @@ async function show(frame) {
     pswp.on('zoomPanUpdate', larger);
     pswp.on('change', larger);
 
-    // The bar over the picture's lower edge: the dots, then the caption; no bar with neither.
+    // The bar over the picture's lower edge holds its caption, and there is no bar without one (2 Dec
+    // 2026, the owner: "let's take the dots off the image detail view"; the page's dots stay).
     const place = () => {
         const data = items[pswp.currIndex];
         if (!under || !data) return;
         text.innerHTML = data.caption;
-        text.hidden = !data.caption;
-        under.hidden = !several && !data.caption;
+        under.hidden = !data.caption;
     };
 
     pswp.on('uiRegister', () => {
@@ -175,27 +147,12 @@ async function show(frame) {
             className: 'gallery-under',
             appendTo: 'root',
             onInit: (el) => {
-                if (several) {
-                    row = dots(items.length, items.map(d => d.alt), (i) => pswp.goTo(i));
-                    el.append(row);
-                }
                 text = document.createElement('p');
                 text.className = 'gallery-caption';
                 el.append(text);
                 under = el;
             },
         });
-    });
-
-    // The dots' own keys: Home and End go to the first and the last photo; left and right are the
-    // full view's own (the previous and the next photo), and focus stays on the current dot.
-    pswp.on('keydown', (e) => {
-        const key = e.originalEvent;
-        if (!row || !row.contains(key.target)) return;
-        if (key.key === 'Home' || key.key === 'End') {
-            e.preventDefault();
-            pswp.goTo(key.key === 'Home' ? 0 : items.length - 1);
-        }
     });
 
     const name = () => {
@@ -206,7 +163,6 @@ async function show(frame) {
     pswp.on('change', () => {
         name();
         place();
-        if (row) mark(row, pswp.currIndex);
         // The page's set follows, so that the page shows the photo last seen when the full view closes.
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
     });
@@ -292,13 +248,24 @@ async function show(frame) {
         }
         if (!HELD.has(e.key)) return;
         if (e.key === ' ' && e.target.closest?.('button')) return;
-        if ((e.key === 'Home' || e.key === 'End') && row?.contains(e.target)) return;
         e.preventDefault();
     };
     window.addEventListener('keydown', hold, true);
 
+    // The page's own scroll bar is not drawn beside the full view while it is open (2 Dec 2026, the owner,
+    // of the view on a page that scrolls, where the browser draws classic bars: "also for some reason
+    // there's a scrollbar"): the view is fixed in the viewport, which ends where that bar begins. The root
+    // stops scrolling while the view is open, and where the bar took room its gutter is kept, so nothing
+    // behind the view moves on opening or closing; the scroll position is kept.
+    const html = document.documentElement;
+    const gutter = window.innerWidth > html.clientWidth;
+    html.classList.add('gallery-open');
+    if (gutter) html.classList.add('gallery-gutter');
+
     pswp.on('destroy', () => {
         window.removeEventListener('keydown', hold, true);
+        html.classList.remove('gallery-open', 'gallery-gutter');
+        if (!html.classList.length) html.removeAttribute('class');
         // What had keyboard focus gets it back. As a rule nothing had (a click on a picture takes it
         // from whatever had it), and then the Tab key should go on from the picture the page now
         // shows, not from the top of the page: a browser goes on from where the element with focus
@@ -317,7 +284,6 @@ async function show(frame) {
     pswp.init();
     pswp.element.setAttribute('aria-modal', 'true');
     name();
-    if (row) mark(row, pswp.currIndex);
     place();
 }
 
