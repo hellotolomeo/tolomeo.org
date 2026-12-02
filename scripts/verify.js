@@ -3346,6 +3346,46 @@ try {
                 }
                 check('3. where the browser has no Fullscreen API, or refuses it, the full view opens in the window all the same, as large as the window allows, with no error, and Escape closes it', plain.length === 0, plain.join(' | '));
             }
+            // The window changes size while the full view opens (2 Dec 2026, the owner, in a real browser whose switch to the whole
+            // screen lands inside the opening: "the image opens large but off center ... and the proceeding image is partially in
+            // the frame"). Headless Chromium keeps the window's size in fullscreen, so the race is made here by resizing the window
+            // (the Fullscreen API taken away, so that it can be resized): inside the opening animation, just after it, and at rest,
+            // each to another size. At rest the picture is as large as the new window allows, centred in it to the pixel, the side
+            // that limits it on the window's edge, and no other slide's picture is in the window.
+            {
+                const raced = [];
+                const sizes = { inside: { width: 1800, height: 1000 }, after: { width: 1000, height: 800 }, rest: { width: 1500, height: 650 } };
+                for (const [when, size] of Object.entries(sizes)) {
+                    const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 } });
+                    await ctx.addInitScript(() => { delete Element.prototype.requestFullscreen; });
+                    const p = await ctx.newPage();
+                    await p.goto(`${base}/projects/${many.data.slug}/`);
+                    await slidesReady(p);
+                    await p.hover(`${top} .current .frame`);
+                    await p.waitForFunction(() => document.querySelector('link[href="/lib/vendor/photoswipe.css"]'), null, { timeout: 5000 }).catch(() => {});
+                    await p.click(`${top} .current .frame`);
+                    await p.waitForSelector('.pswp');
+                    if (when === 'after') await p.waitForTimeout(360);
+                    if (when === 'rest') await viewRest(p);
+                    const opening = await p.evaluate(() => Boolean(document.querySelector('.pswp--animating, .pswp .pswp__img--placeholder')) || !document.querySelector('.pswp--ui-visible'));
+                    await p.setViewportSize(size);
+                    await viewRest(p);
+                    const v = await p.evaluate(() => {
+                        const vw = document.documentElement.clientWidth;
+                        const vh = innerHeight;
+                        const items = [...document.querySelectorAll('.pswp__item')].map(it => ({ current: it.getAttribute('aria-hidden') === 'false', r: [...it.querySelectorAll('img.pswp__img')].pop()?.getBoundingClientRect() })).filter(x => x.r);
+                        const cur = items.find(x => x.current)?.r;
+                        return { vw, vh, cur: cur ? { left: cur.left, top: cur.top, width: cur.width, height: cur.height } : null, others: items.filter(x => !x.current && x.r.right > 0.5 && x.r.left < vw - 0.5).length };
+                    });
+                    await ctx.close();
+                    const fit = Math.min(v.vw / want[0].width, v.vh / want[0].height);
+                    const w = want[0].width * fit;
+                    const h = want[0].height * fit;
+                    const ok = v.cur && Math.abs(v.cur.width - w) <= 1 && Math.abs(v.cur.height - h) <= 1 && Math.abs(v.cur.left - (v.vw - v.cur.width) / 2) <= 1 && Math.abs(v.cur.top - (v.vh - v.cur.height) / 2) <= 1 && v.others === 0;
+                    if (!ok) raced.push(`${when}${when === 'inside' ? ` (opening: ${opening})` : ''}: in ${v.vw} × ${v.vh} the picture ${v.cur ? `${v.cur.width.toFixed(1)} × ${v.cur.height.toFixed(1)} at ${v.cur.left.toFixed(1)}, ${v.cur.top.toFixed(1)}` : 'missing'}, not ${w.toFixed(1)} × ${h.toFixed(1)} centred; ${v.others} other slide(s) in the window`);
+                }
+                check(`3. a window that changes size while the full view opens (inside the opening animation, just after it, and at rest, each to another size: ${Object.values(sizes).map(z => `${z.width} × ${z.height}`).join(', ')}) leaves the picture as large as the new window allows, centred in it, and no other slide in it`, raced.length === 0, raced.join(' | '));
+            }
             // What had keyboard focus when the full view opened has it again when it closes. Opened by a click from a script:
             // a press of the mouse would itself take focus from the chevron.
             await page.focus(`${top} .current .next`);

@@ -179,11 +179,28 @@ async function show(frame) {
     // permission; a refusal leaves the full view in the window). Closing leaves it, and leaving it by the
     // browser's own means (its Escape, a system gesture) closes the full view.
     let full = false;
+    // PhotoSwipe lays its slides out again on a resize only once its opening has ended (before that it
+    // takes the new viewport's size but leaves the slides where they were), and the switch to the whole
+    // screen lands inside that opening as often as not: the picture then stayed sized and placed for the
+    // window it was opened in, off centre, with the next slide in the frame (the owner, 2 Dec 2026: "the
+    // image opens large but off center ... and the proceeding image is partially in the frame"). So the
+    // layout is forced once the opening has ended, and again a frame after every resize and every change
+    // of fullscreen, when the viewport has its final size.
+    let tick = 0;
+    const relayout = () => {
+        cancelAnimationFrame(tick);
+        tick = requestAnimationFrame(() => { if (pswp.opener.isOpen && !pswp.isDestroying) pswp.updateSize(true); });
+    };
+    pswp.on('openingAnimationEnd', () => pswp.updateSize(true));
+    window.addEventListener('resize', relayout);
     const screen = () => {
+        relayout();
         if (full && !document.fullscreenElement) { full = false; pswp.close(); }
     };
     document.addEventListener('fullscreenchange', screen);
     pswp.on('close', () => {
+        window.removeEventListener('resize', relayout);
+        cancelAnimationFrame(tick);
         document.removeEventListener('fullscreenchange', screen);
         if (document.fullscreenElement === pswp.element) document.exitFullscreen?.().catch(() => {});
     });
