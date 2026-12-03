@@ -1174,10 +1174,12 @@ const infoOff = (at) => {
 // limit. It has no border, its picture fills its box (stretched over it, `object-fit: fill`), the shadow
 // lies directly around it, and its `sizes` says its width. It stands at the top of its set: from 900px
 // with its right edge at the page's centre less half the 17px between the halves, below 900px in the
-// middle of the page. Under it, in a set of several photos, the dots: a 24px row 4px under the photo, one
-// 24px dot per photo at most (narrower where the row has no room), centred; below 900px as wide as the
-// row, from 900px between its side columns. Then the caption's row: the caption (14px under the dots, or
-// the photo, below 900px; 12px from 900px) between two side columns (26px below 900px, 36px from 900px,
+// middle of the page. Under it, in a set of several photos, the dots: a 24px row 4px under the photo below
+// 900px and 1px from 900px (2 Dec 2026, the owner, of a page that scrolled by 5px with everything in view:
+// "not sure why this page has a scrollbar"), one 12px dot per photo at most (narrower where the row has no
+// room), centred; below 900px as wide as the row, from 900px between its side columns. Then the caption's
+// row: the caption (14px under the dots, or the photo, below 900px; from 900px 1px under the dots, so 26px
+// from the photo, or 12px under the photo) between two side columns (26px below 900px, 36px from 900px,
 // and from 900px on a page with "previous" as wide as keeps the caption and the dots CLEAR px from the
 // half's left edge). The row is as wide as the photo from 900px and as the page less 24px on either side
 // below 900px. Below 900px the chevrons are in that row's side columns, at its very ends, 44px tall in the
@@ -1185,7 +1187,7 @@ const infoOff = (at) => {
 // right edges in the middle of its height, their drawing in the ground colour with a soft edge of the text colour, no disc.
 // The chevron's drawing is 12.4 × 14.3 in the link colour.
 // A set is as tall as its photo, its dots and that row. From 900px a set that is alone on its page ends where
-// the row ends; one of several sets ends 20px under its row (the last of them 52px more, on a page with
+// the row ends, its caption's 8px of bottom margin not counted; one of several sets ends 20px under its row (the last of them 52px more, on a page with
 // "previous"). Returns what is off, or ''.
 const offDesign = (set, at) => {
     const d = pageOf(at.vw);
@@ -1223,15 +1225,18 @@ const offDesign = (set, at) => {
         if (!g) off.push('no dots');
         else {
             const each = Math.min(12, (span.right - span.left) / set.count);
-            if (!near(g.top, set.frame.bottom + 4) || !near(g.height, 24) || !near(g.left, span.left) || !near(g.right, span.right)) off.push(`the dots' row from ${g.left} to ${g.right}, ${g.top - set.frame.bottom} under the photo, not ${span.left} to ${span.right}, 4 under`);
+            const gap = d.wide ? 1 : 4;
+            if (!near(g.top, set.frame.bottom + gap) || !near(g.height, 24) || !near(g.left, span.left) || !near(g.right, span.right)) off.push(`the dots' row from ${g.left} to ${g.right}, ${g.top - set.frame.bottom} under the photo, not ${span.left} to ${span.right}, ${gap} under`);
             if (g.dots.length !== set.count || g.dots.some(b => !near(b.width, each, 0.05) || !near(b.height, 24)) || !near((g.dots[0].left + g.dots.at(-1).right) / 2, (span.left + span.right) / 2)) off.push(`${g.dots.length} dots of ${g.dots.map(b => b.width.toFixed(1)).join(', ')}px, not ${set.count} of ${each.toFixed(1)}px, centred`);
             below = g.bottom;
         }
     } else if (set.dots) off.push('dots for a photo alone in its set');
     const chevrons = !d.wide && (set.prev || set.next);
-    const tall = Math.max(chevrons ? 52 : 0, set.caption ? set.caption.height + d.under + 8 : 0);
+    const under = d.wide && set.count > 1 ? 1 : d.under;
+    const tail = d.wide && at.sets.length === 1 ? 0 : 8;
+    const tall = Math.max(chevrons ? 52 : 0, set.caption ? set.caption.height + under + tail : 0);
     if (set.caption) {
-        if (!near(set.caption.top - below, d.under)) off.push(`caption ${set.caption.top - below} under the ${set.count > 1 ? 'dots' : 'photo'}, not ${d.under}`);
+        if (!near(set.caption.top - below, under)) off.push(`caption ${set.caption.top - below} under the ${set.count > 1 ? 'dots' : 'photo'}, not ${under}`);
         if (!near(set.caption.left, row.left + column) || !near(set.caption.right, row.right - column)) off.push(`caption from ${set.caption.left} to ${set.caption.right}, not between the side columns (${row.left + column} to ${row.right - column})`);
         if (set.caption.type !== d.caption) off.push(`caption ${set.caption.type}`);
     }
@@ -1257,7 +1262,7 @@ const offDesign = (set, at) => {
         if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height}`);
         if (!d.wide && arrow.colour !== 'rgb(153, 86, 122)') off.push(`${name} chevron ${arrow.colour}`);
     }
-    const dots = set.count > 1 ? 28 : 0;
+    const dots = set.count > 1 ? (d.wide ? 25 : 28) : 0;
     const height = frame.height + dots + tall + (d.wide ? (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : 0);
     if (!near(set.height, height)) off.push(`set ${set.height} tall, not ${height}`);
     return off.join('; ');
@@ -3901,6 +3906,59 @@ try {
             }
             check(`3. no zoom cursor: none in the site's stylesheets (${sheetsCss.length}), and a photo that opens has the pointer (${cursors.join(', ')})`, zooms.length === 0 && cursors.every(c => c.endsWith(': pointer')), `${zooms.join(', ')} ${cursors.join(', ')}`);
         }
+        // A project page with everything in view does not scroll (2 Dec 2026, the owner, of the Marxism page at about 1619 × 910:
+        // "not sure why this page has a scrollbar"; from 900px the dots and a caption of two lines took 75px under a photo that
+        // leaves 70px). For every photo of every project with one set of several photos, at 1366 × 710, 1619 × 910 and 1920 × 1080:
+        // where the photo fills the height left to it and its caption has at most three lines, the document is no taller than the
+        // window, unless the information is what makes it taller. And a click on a dot, which answers over 12 × 24px under the
+        // photo and not on it, shows that photo and opens nothing.
+        {
+            const fit = [];
+            let tried = 0;
+            for (const [width, height] of [[1366, 710], [1619, 910], [1920, 1080]]) {
+                const ctx = await browser.newContext({ viewport: { width, height } });
+                const p = await ctx.newPage();
+                for (const q of published.filter(x => setsOf(x).length === 1 && setsOf(x)[0].length > 1)) {
+                    await p.goto(`${base}/projects/${q.data.slug}/`);
+                    await slidesReady(p);
+                    await p.evaluate(() => document.fonts.ready);
+                    const seen = await p.evaluate(() => {
+                        const set = document.querySelector('project-slides');
+                        const info = document.querySelector('#project-info');
+                        const out = [];
+                        const count = set.querySelectorAll('.slide').length;
+                        for (let i = 0; i < count; i++) {
+                            set.goTo(i);
+                            const slide = set.querySelector('.slide.current');
+                            const f = slide.querySelector('.frame').getBoundingClientRect();
+                            const cap = slide.querySelector('.caption');
+                            const lines = cap ? Math.round(cap.getBoundingClientRect().height / parseFloat(getComputedStyle(cap).lineHeight)) : 0;
+                            const dots = slide.querySelector('.dots')?.getBoundingClientRect();
+                            out.push({ i, fills: Math.abs(f.bottom - (innerHeight - 70)) < 0.6, lines, doc: document.documentElement.scrollHeight, info: info.getBoundingClientRect().bottom + scrollY, dotsTop: dots ? dots.top - f.bottom : null });
+                        }
+                        set.goTo(0);
+                        return out;
+                    });
+                    for (const x of seen) {
+                        if (!x.fills || x.lines > 3 || x.info > height + 0.5) continue;
+                        tried++;
+                        if (x.doc > height) fit.push(`${q.data.slug} photo ${x.i + 1} at ${width} × ${height}: the document ${x.doc}px for a window of ${height}px (a caption of ${x.lines} lines, the dots ${x.dotsTop}px under the photo)`);
+                    }
+                }
+                if (width === 1366) {
+                    await p.goto(`${base}/projects/${many.data.slug}/`);
+                    await slidesReady(p);
+                    const dot = await p.evaluate(() => { const d = document.querySelector('project-slides:first-of-type .current .dot:nth-child(2)'); const r = d.getBoundingClientRect(); const f = document.querySelector('project-slides:first-of-type .current .frame').getBoundingClientRect(); return { width: r.width, height: r.height, under: r.top - f.bottom }; });
+                    await p.click('project-slides:first-of-type .current .dot:nth-child(2)');
+                    await p.waitForTimeout(500);
+                    const after = await p.evaluate(() => ({ open: document.querySelectorAll('.pswp').length, index: document.querySelector('project-slides').state.index }));
+                    if (Math.abs(dot.width - 12) > 0.05 || Math.abs(dot.height - 24) > 0.05 || dot.under < 0 || after.open !== 0 || after.index !== 1) fit.push(`a dot ${dot.width} × ${dot.height}, ${dot.under}px under the photo; its click opened ${after.open} and showed photo ${after.index + 1}`);
+                }
+                await ctx.close();
+            }
+            check(`3. from 900px a project page with one set of several photos is no taller than the window where the photo fills its height and its caption has up to three lines (the dots 26px from the photo to the caption, the last caption's 8px not counted), unless its information makes it taller (${tried} cases at 1366 × 710, 1619 × 910 and 1920 × 1080); a dot answers over 12 × 24px under the photo, and its click shows that photo and opens nothing`,
+                fit.length === 0 && tried > 0, fit.slice(0, 4).join(' | '));
+        }
         // The size cap, a trial (2 Dec 2026, the owner: "max image size will be native image size (don't fill browser window /
         // upsize)", and, of a cap that counted px, on a screen of two device pixels to the px: "it's still increasing all images to
         // fill the browser"): viewFit(). At 1366 × 710 with 1, 2 and 3 device pixels to the px (a browser context each), on the photo
@@ -4098,10 +4156,11 @@ try {
                             const off = [set.current === i ? '' : `photo ${set.current + 1} shows`, offDesign(set, at), overlapping(set, at)].filter(Boolean).join('; ');
                             if (off) wrong.push(`${p.data.slug}, set ${n + 1}, photo ${i + 1}: ${off}`);
                             if (d.wide) for (const what of await covered()) corners.push(`${p.data.slug}, set ${n + 1} under the header, photo ${i + 1}: ${what}`);
-                            // From 900px, a page with one set: it is as long as what is under the photo (the dots, the caption with the 8px
-                            // under it) or the information makes it, and no longer. How far it scrolls is read from the page and held to that.
+                            // From 900px, a page with one set: it is as long as what is under the photo (the dots, the caption, whose 8px
+                            // under it do not count since round 10, 2 Dec 2026) or the information makes it, and no longer. How far it
+                            // scrolls is read from the page and held to that.
                             if (d.wide && counts.length === 1) {
-                                const row = Math.max(set.frame.bottom, set.dots?.bottom ?? 0, set.caption ? set.caption.bottom + 8 : 0, set.prev?.bottom ?? 0, set.next?.bottom ?? 0);
+                                const row = Math.max(set.frame.bottom, set.dots?.bottom ?? 0, set.caption ? set.caption.bottom : 0, set.prev?.bottom ?? 0, set.next?.bottom ?? 0);
                                 const reach = Math.max(0, Math.max(row, at.info.bottom) + at.y - at.vh);
                                 tally.lone++;
                                 if (at.max === 0) tally.still++;
