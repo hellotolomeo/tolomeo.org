@@ -31,10 +31,6 @@ const MARGIN = 24;
 const SIDE = 56;
 const WIDE = 900;
 const CAPTION_GAP = 12;
-// A click in the picture's middle third shows it at one file pixel per screen pixel where that is at least
-// ACTUAL times its size at rest (2 Dec 2026, the owner: "think about whether zoom should either be click in
-// the middle 1/3 or double-click on the whole image", "personally i never double click on webpages").
-const ACTUAL = 1.1;
 let loading = null;
 let busy = false;
 
@@ -166,9 +162,9 @@ async function show(frame) {
         showHideAnimationType: 'fade',
         showAnimationDuration: fadeFor,
         hideAnimationDuration: fadeFor,
-        // A click on the picture steps by its thirds or shows it at actual pixels (thirds() below); it never
-        // closes the view, a click on the ground beside it does. A double tap does nothing; two fingers on a
-        // touch screen still pinch the picture larger (zoomLevelsUpdate below).
+        // A click on the picture steps by its thirds and does nothing in its middle (clicked() below); it
+        // never closes the view, a click on the ground beside it does. A double tap does nothing; two fingers
+        // on a touch screen still pinch the picture larger (zoomLevelsUpdate below).
         imageClickAction: (point, e) => clicked(point, e),
         bgClickAction: 'close',
         doubleTapAction: false,
@@ -205,8 +201,8 @@ async function show(frame) {
     });
     // Ctrl with the wheel (a trackpad's pinch) zooms nothing; PhotoSwipe already keeps it from the page.
     pswp.on('wheel', (e) => { if (e.originalEvent.ctrlKey) e.preventDefault(); });
-    // While the picture is larger than at rest (actual pixels, or a pinch) its caption is hidden and there are
-    // no thirds: the root is `gallery--larger` (PhotoSwipe's own `pswp--zoomed-in` needs a second level).
+    // While a pinch has the picture larger than at rest its caption is hidden and there are no thirds: the
+    // root is `gallery--larger` (PhotoSwipe's own `pswp--zoomed-in` needs a second level).
     const isLarger = () => {
         const slide = pswp.currSlide;
         return Boolean(slide) && slide.currZoomLevel > slide.zoomLevels.initial * 1.001;
@@ -243,8 +239,11 @@ async function show(frame) {
     // The thirds (2 Dec 2026, the owner: "let's widen the arrow hit areas to like 1/3 of the image"), where
     // the device can hover: the picture's left third steps back, its right third on, each with the pointer
     // while it is pointed at, and below WIDE px its chevron on the picture's edge (from WIDE px the arrows
-    // stand at the window's edges with the other controls, in --link like the cross); the middle (and a side with nothing to step to) is
-    // the click for actual pixels. No thirds while the picture is larger than at rest.
+    // stand at the window's edges with the other controls, in --link like the cross). The middle, and a side
+    // with nothing to step to, does nothing (3 Dec 2026, the owner: "sometimes, not always, clicking in the
+    // middle of a lightbox image zooms / fullscreens it. can we turn that off?"; since 2 Dec it had shown the
+    // picture at one file pixel per screen pixel where the file had more than were shown). No thirds while a
+    // pinch has the picture larger than at rest; a click then brings it back.
     const hover = matchMedia('(hover: hover)');
     const thirdAt = (x, y) => {
         const b = box();
@@ -260,11 +259,6 @@ async function show(frame) {
         root.classList.toggle('gallery--at-prev', third === 'prev');
         root.classList.toggle('gallery--at-next', third === 'next');
     };
-    const actual = () => {
-        const slide = pswp.currSlide;
-        const real = 1 / (window.devicePixelRatio || 1);
-        return slide && real >= slide.zoomLevels.initial * ACTUAL ? real : 0;
-    };
     const clicked = (point) => {
         const slide = pswp.currSlide;
         if (!slide) return;
@@ -272,7 +266,6 @@ async function show(frame) {
         const third = hover.matches ? thirdAt(point.x, point.y) : 'middle';
         if (third === 'prev') pswp.prev();
         else if (third === 'next') pswp.next();
-        else if (actual()) slide.zoomTo(actual(), point, fadeFor ? pswp.options.zoomAnimationDuration : 0);
     };
 
     // Under the picture at rest: the dots, in a set of several photos, then the caption.
