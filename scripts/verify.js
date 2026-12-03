@@ -415,6 +415,7 @@ const fullView = () => {
         bar: bar && r(bar) ? cs(bar).backgroundColor : '',
         dotLike: dotLike.map(d => `${d.localName}.${d.className}${d.getAttribute('aria-label') ? ` "${d.getAttribute('aria-label')}"` : ''}`),
         // The view's dots, and the names the page's own dots of that set carry (the first slide's row: every slide prints them all).
+        crossBox: r(root?.querySelector('.pswp__button--close svg')),
         dotsBox: r(row),
         dots: ownDots.map(d => ({ name: d.getAttribute('aria-label'), tab: d.tabIndex, current: d.getAttribute('aria-current') === 'true', box: r(d), disc: getComputedStyle(d, '::before').backgroundColor, size: [getComputedStyle(d, '::before').width, getComputedStyle(d, '::before').height].join(' × ') })),
         dotsShown: row ? [cs(row).visibility, cs(root.querySelector('.gallery-under')).opacity].join(' ') : '',
@@ -487,6 +488,24 @@ const viewOff = (v, want) => {
     if (!near((v.img.left + v.img.right) / 2, v.vw / 2) || !near((v.img.top + v.img.bottom) / 2, VIEW.margin + space.y / 2)) off.push(`the picture not in the middle of its room (${v.img.left.toFixed(1)}, ${v.img.top.toFixed(1)})`);
     if (v.img.left < space.side - 0.6 || v.img.right > v.vw - space.side + 0.6 || v.img.top < VIEW.margin - 0.6 || v.img.bottom > v.vh - VIEW.margin - space.under + 0.6) off.push(`the picture outside its margins (${JSON.stringify(v.img)})`);
     if (v.dotLike.length) off.push(`dot-like things beside the dots: ${v.dotLike.slice(0, 3).join(', ')}`);
+    // The close cross: from 900px in the arrows' column (3 Dec 2026, the owner: "pull the top right x in a few pixels. i'm not sure
+    // the correct amount but it appears you've already chosen padding for the right and left arrows in lightbox mode"), its centre
+    // 22px from the window's top and on the right arrow's centre line (that line, half a 44px button from the edge, when the last
+    // photo has no right arrow); below 900px inside the 24px corner, over the ground above a picture that reaches the window's
+    // sides. Never on the picture.
+    {
+        const x = v.crossBox;
+        if (!x) off.push('no close cross');
+        else {
+            const cx = (x.left + x.right) / 2;
+            const cy = (x.top + x.bottom) / 2;
+            const next = v.arrows[1];
+            const line = next?.shown && next.box ? (next.box.left + next.box.right) / 2 : v.vw - VIEW.arrow / 2;
+            const inPicture = x.left < v.img.right && x.right > v.img.left && x.top < v.img.bottom && x.bottom > v.img.top;
+            if (wide ? (Math.abs(cx - line) > 1 || Math.abs(cy - VIEW.arrow / 2) > 1) : (x.left < v.vw - VIEW.margin - 0.5 || x.right > v.vw + 0.5 || x.top < -0.5 || x.bottom > VIEW.margin + 0.5)) off.push(`the close cross centred at ${cx.toFixed(1)}, ${cy.toFixed(1)}${wide ? `, not on the arrows' line ${line.toFixed(1)} and 22px down` : ', not inside the 24px corner'}`);
+            if (inPicture) off.push('the close cross on the picture');
+        }
+    }
     const [dg, dr, dc] = VIEW.dots[wide ? 'wide' : 'narrow'];
     if (v.several) {
         const g = v.dotsBox;
@@ -3319,12 +3338,12 @@ try {
             check(`3. one click on a photo opens it in the full view at once, in the window and not the whole screen (nothing is the fullscreen element), over the page and appended to <body>: the photo that was clicked, whole, as large as its room allows, 56px from the window's sides (room for the arrows) and 24px from its top and bottom; the page's dots 1px under it and its caption 1px under them as plain text, in the caption's type and colour; on the page's ground colour at 0.9; the set on the page does not move and nothing is selected (${many.data.slug}, 1366 × 710)`,
                 !opened.full && opened.open === 1 && opened.parent === 'body' && opened.index === 0 && opened.alt === want[0].alt && opened.page === 0 && opened.loaded && opened.bg === `${ground} ${VIEW.ground}` && opened.selected === '' && viewOff(opened, want[0]) === '', `${viewOff(opened, want[0])} ${JSON.stringify({ full: opened.full, open: opened.open, parent: opened.parent, index: opened.index, alt: opened.alt, page: opened.page, bg: opened.bg })}`);
             // The close button on the ground in the window's upper right corner (round 9: always beside the picture, never on it):
-            // its cross inside the 24px corner, and from 900px the arrows at the window's edges, in --link, the pink they were before
+            // from 900px its cross in the arrows' column, 22px down (round 13), and from 900px the arrows at the window's edges, in --link, the pink they were before
             // fullscreen (3 Dec 2026, the owner: "what was the treatment of the lightbox before we went fullscreen? were the arrows and
             // X pink?"), not the ground colour.
             const cross = await page.evaluate(() => document.querySelector('.pswp__button--close svg').getBoundingClientRect().toJSON());
-            const cornered = cross.left >= opened.vw - VIEW.margin - 0.5 && cross.right <= opened.vw + 0.5 && cross.top >= -0.5 && cross.bottom <= VIEW.margin + 0.5 && cross.left > opened.img.right;
-            check('3. the full view is a dialog (aria-modal) named after the photo, with keyboard focus inside it; its only controls are "Close", a thin cross in the 24px of the window\'s upper right corner in --link, the arrows "Previous image" and "Next image" (none before the first photo), from 900px at the window\'s edges and drawn like the cross, and the dots; nothing else of the dots\' kind, no zoom button, no counter',
+            const cornered = Math.abs((cross.left + cross.right) / 2 - (opened.arrows[1].box.left + opened.arrows[1].box.right) / 2) <= 1 && Math.abs((cross.top + cross.bottom) / 2 - 22) <= 1 && cross.left > opened.img.right;
+            check('3. the full view is a dialog (aria-modal) named after the photo, with keyboard focus inside it; its only controls are "Close", a thin cross in the window\'s upper right corner, from 900px its centre 22px down and on the right arrow\'s centre line, in --link, the arrows "Previous image" and "Next image" (none before the first photo), from 900px at the window\'s edges and drawn like the cross, and the dots; nothing else of the dots\' kind, no zoom button, no counter',
                 opened.role === 'dialog' && opened.modal === 'true' && opened.label === want[0].alt && opened.focusIn && opened.close?.[0] === 'Close' && opened.close?.[1] && opened.close?.[2] === `${link} | none | 1` && cornered && !opened.zoomButton && !opened.counter
                 && opened.arrows[0]?.label === 'Previous image' && !opened.arrows[0].shown && opened.arrows[1]?.label === 'Next image' && opened.arrows[1].shown && opened.arrows[1].look === `${link} | none | 1` && link !== ground && opened.dotLike.length === 0 && opened.dots.length === count, JSON.stringify({ role: opened.role, modal: opened.modal, label: opened.label, focus: opened.focus, close: opened.close, cross, zoom: opened.zoomButton, counter: opened.counter, arrows: opened.arrows, dots: opened.dotLike }));
             // It steps through the set by its arrows, the arrow keys and its dots, and the page's set follows; every photo of the set
