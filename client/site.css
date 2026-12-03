@@ -322,6 +322,11 @@ html.gallery-gutter {
   .pswp.gallery.gallery--larger .pswp__button--arrow {
     visibility: hidden;
   }
+
+  .pswp.gallery .pswp__button--close svg {
+    top: 22px;
+    right: 22px;
+  }
 }
 
 @media (hover: hover) and (max-width: 899.98px) {
