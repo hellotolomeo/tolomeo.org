@@ -419,7 +419,7 @@ html.gallery-gutter {
 .gallery-caption {
   max-width: min(560px, calc(100vw - 48px));
   margin: 0;
-  color: #444;
+  color: var(--caption);
   font-size: 14.5px;
   line-height: 17.5px;
   text-align: center;
