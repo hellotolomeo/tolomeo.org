@@ -83,6 +83,34 @@ function item(frame) {
     };
 }
 
+// The dots: one per photo, the current one marked; one tab stop, the arrow keys, Home and End move
+// along them. The same drawing and names as the dots under a photo on the page (3 Dec 2026, the owner:
+// "yes the dots were there and i already said put them back"; they were in the view until 2 Dec, when
+// "let's take the dots off the image detail view" took them out).
+function dots(count, names, go) {
+    const row = document.createElement('div');
+    row.className = 'dots';
+    for (let i = 0; i < count; i++) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'dot';
+        dot.setAttribute('aria-label', `Image ${i + 1} of ${count}: ${names[i]}`);
+        dot.addEventListener('click', () => go(i));
+        row.append(dot);
+    }
+    return row;
+}
+
+function mark(row, index) {
+    const had = row.contains(document.activeElement);
+    [...row.children].forEach((dot, i) => {
+        dot.tabIndex = i === index ? 0 : -1;
+        if (i === index) dot.setAttribute('aria-current', 'true');
+        else dot.removeAttribute('aria-current');
+    });
+    if (had) row.children[index]?.focus();
+}
+
 async function show(frame) {
     if (busy || document.querySelector('.pswp')) return;
     busy = true;
@@ -94,24 +122,32 @@ async function show(frame) {
     const frames = set ? [...set.querySelectorAll('.frame')] : [frame];
     const items = frames.map(item);
     const fadeFor = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
+    const several = items.length > 1;
     let under = null;
+    let row = null;
     let text = null;
     // An unseen copy of the caption, in the view's own type and width, measures the room each caption
-    // takes under its picture; it goes when the view does.
+    // takes under its picture; it goes when the view does. In a set of several photos the dots come
+    // first, as under the page's photo at that width: from WIDE px 1px under the picture, a 24px row and
+    // the caption 1px under it; below, 4px, the row and 14px; a photo alone has its caption CAPTION_GAP
+    // under it.
     const probe = document.createElement('p');
     probe.className = 'gallery-caption gallery-measure';
     probe.setAttribute('aria-hidden', 'true');
     document.body.append(probe);
     const heights = new Map();
+    const wideNow = matchMedia(`(min-width: ${WIDE}px)`);
     const captionRoom = (index, width) => {
         const data = items[index];
-        if (!data?.caption) return 0;
+        const wide = wideNow.matches;
+        const row = several ? (wide ? 1 : 4) + 24 : 0;
+        if (!data?.caption) return row;
         const key = `${index}:${width}`;
         if (!heights.has(key)) {
             probe.innerHTML = data.caption;
             heights.set(key, probe.getBoundingClientRect().height);
         }
-        return CAPTION_GAP + heights.get(key);
+        return row + (several ? (wide ? 1 : 14) : CAPTION_GAP) + heights.get(key);
     };
 
     const pswp = new PhotoSwipe({
@@ -205,13 +241,13 @@ async function show(frame) {
         root.style.setProperty('--gallery-left', `${b.left}px`);
         root.style.setProperty('--gallery-right', `${b.right}px`);
         root.style.setProperty('--gallery-middle', `${(b.top + b.bottom) / 2}px`);
-        root.style.setProperty('--gallery-under', `${b.bottom + CAPTION_GAP}px`);
+        root.style.setProperty('--gallery-under', `${b.bottom}px`);
     };
 
     // The thirds (2 Dec 2026, the owner: "let's widen the arrow hit areas to like 1/3 of the image"), where
     // the device can hover: the picture's left third steps back, its right third on, each with the pointer
-    // while it is pointed at, and its chevron (on the picture's edge below WIDE px; from WIDE px the arrow at
-    // the window's edge turns --link); the middle (and a side with nothing to step to) is
+    // while it is pointed at, and below WIDE px its chevron on the picture's edge (from WIDE px the arrows
+    // stand at the window's edges with the other controls, in --link like the cross); the middle (and a side with nothing to step to) is
     // the click for actual pixels. No thirds while the picture is larger than at rest.
     const hover = matchMedia('(hover: hover)');
     const thirdAt = (x, y) => {
@@ -243,13 +279,14 @@ async function show(frame) {
         else if (actual()) slide.zoomTo(actual(), point, fadeFor ? pswp.options.zoomAnimationDuration : 0);
     };
 
-    // The bar over the picture's lower edge holds its caption, and there is no bar without one (2 Dec
-    // 2026, the owner: "let's take the dots off the image detail view"; the page's dots stay).
+    // Under the picture at rest: the dots, in a set of several photos, then the caption.
     const place = () => {
         const data = items[pswp.currIndex];
         if (!under || !data) return;
         text.innerHTML = data.caption;
-        under.hidden = !data.caption;
+        text.hidden = !data.caption;
+        under.hidden = !data.caption && !row;
+        if (row) mark(row, pswp.currIndex);
         lay();
     };
 
@@ -259,12 +296,27 @@ async function show(frame) {
             className: 'gallery-under',
             appendTo: 'root',
             onInit: (el) => {
+                if (several) {
+                    row = dots(items.length, items.map(d => d.alt), (i) => pswp.goTo(i));
+                    el.append(row);
+                }
                 text = document.createElement('p');
                 text.className = 'gallery-caption';
                 el.append(text);
                 under = el;
             },
         });
+    });
+
+    // The dots' own keys: Home and End go to the first and the last photo; left and right are the
+    // full view's own (the previous and the next photo), and focus stays on the current dot.
+    pswp.on('keydown', (e) => {
+        const key = e.originalEvent;
+        if (!row || !row.contains(key.target)) return;
+        if (key.key === 'Home' || key.key === 'End') {
+            e.preventDefault();
+            pswp.goTo(key.key === 'Home' ? 0 : items.length - 1);
+        }
     });
 
     const name = () => {
@@ -376,6 +428,7 @@ async function show(frame) {
         }
         if (!HELD.has(e.key)) return;
         if (e.key === ' ' && e.target.closest?.('button')) return;
+        if ((e.key === 'Home' || e.key === 'End') && row?.contains(e.target)) return;
         e.preventDefault();
     };
     window.addEventListener('keydown', hold, true);
