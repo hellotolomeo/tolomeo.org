@@ -25,8 +25,13 @@ const GROUND = 0.9;
 // The room kept round the picture (2 Dec 2026, the owner: "with making it less fullscreen, should we revert
 // to how it was before we went fullscreen?"): MARGIN px on every side from WIDE px, above and below only
 // in a narrower window (the page's own photo is already the page less 24px a side there); a caption is
-// CAPTION_GAP px under the picture.
+// CAPTION_GAP px under the picture. From WIDE px the arrows are at the window's left and right edges, outside
+// the picture (3 Dec 2026, the owner: "maybe the arrows go inside the image when it's on the project detail
+// page and out of the image when it's on the image detail page (lightbox)"), so there the picture keeps
+// SIDE px from those edges (a 44px button and 12px of air), a picture alone as well, so every picture
+// sits in the same frame.
 const MARGIN = 24;
+const SIDE = 56;
 const WIDE = 900;
 const CAPTION_GAP = 12;
 // A click in the picture's middle third shows it at one file pixel per screen pixel where that is at least
@@ -139,7 +144,7 @@ async function show(frame) {
         tapAction: () => (shown() ? fade(true) : wake()),
         // The margin, and under the picture the room its caption takes.
         paddingFn: (viewport, data, index) => {
-            const side = viewport.x >= WIDE ? MARGIN : 0;
+            const side = viewport.x >= WIDE ? SIDE : 0;
             return { top: MARGIN, left: side, right: side, bottom: MARGIN + captionRoom(index, viewport.x) };
         },
     });
@@ -204,8 +209,9 @@ async function show(frame) {
     };
 
     // The thirds (2 Dec 2026, the owner: "let's widen the arrow hit areas to like 1/3 of the image"), where
-    // the device can hover: the picture's left third steps back, its right third on, each showing its
-    // chevron and the pointer while it is pointed at; the middle (and a side with nothing to step to) is
+    // the device can hover: the picture's left third steps back, its right third on, each with the pointer
+    // while it is pointed at, and its chevron (on the picture's edge below WIDE px; from WIDE px the arrow at
+    // the window's edge turns --link); the middle (and a side with nothing to step to) is
     // the click for actual pixels. No thirds while the picture is larger than at rest.
     const hover = matchMedia('(hover: hover)');
     const thirdAt = (x, y) => {
