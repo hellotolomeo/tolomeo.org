@@ -3735,9 +3735,9 @@ try {
             check(`3. with the browser's scroll bars drawn, the page's bar does not show beside the full view, and nothing behind it moves: the page's photo and the scroll position before, while it is open and after it has closed are the same, on a page that scrolls and on one that does not, where nothing is added (${want.scrolls?.replace(base, '') ?? '-'}, ${want.still?.replace(base, '') ?? '-'}; 1366 × 710)`,
                 tried.length === 2 && tried.every(t => t === ''), tried.filter(Boolean).join(' | '));
         }
-        // Nothing but a click in the middle third zooms with a mouse (the owner, 2 Dec 2026: "we can remove the 2nd level of zoom",
-        // and then "click in the middle 1/3", "personally i never double click on webpages"), and only where the file has more
-        // pixels than the picture shows (the check of the thirds and the middle click is further on). On the photo whose original is
+        // Nothing zooms with a mouse (the owner, 2 Dec 2026: "we can remove the 2nd level of zoom"; and 3 Dec 2026, of the middle click
+        // that showed actual pixels from 2 Dec: "sometimes, not always, clicking in the middle of a lightbox image zooms / fullscreens
+        // it. can we turn that off?"; the checks of the thirds and of the middle are further on). On the photo whose original is
         // the narrowest, at 1920 × 1080, at viewFit()'s size (the page's own, more than its file's pixels): neither the Z key nor
         // ctrl with the wheel (a trackpad's pinch) nor a click in its middle nor a double click makes it larger, every frame of it no
         // larger than at rest; no click on it closes the view (round 9; until then a click on the picture closed it); the cursor
@@ -3874,22 +3874,25 @@ try {
             await p.mouse.down(); await p.mouse.up();
             v = await settle();
             if (v.index !== 0) thirds.push(`a click in the left third went to photo ${v.index + 1}`);
-            // The middle click: one file pixel per screen pixel, the caption and the arrows hidden, the grab cursor; a click anywhere
-            // brings it back.
+            // The middle (3 Dec 2026, the owner: "sometimes, not always, clicking in the middle of a lightbox image zooms / fullscreens
+            // it. can we turn that off?"): a click and a double click there change nothing, though the file has more pixels than are
+            // shown: the picture's box, the photo, the caption, the dots and the arrows as they were, the view open,
+            // no gallery--larger, the plain arrow.
             const rest0 = v.img;
-            const zoomable = file >= rest0.width * 1.1;
-            await at(1 / 2, 0.4);
+            const was = JSON.stringify({ img: v.img, caption: v.caption, dots: v.dots, prev: v.prev, next: v.next });
+            for (const how of ['a click', 'a double click']) {
+                await at(1 / 2, 0.4);
+                if (how === 'a click') { await p.mouse.down(); await p.mouse.up(); } else await p.mouse.dblclick(rest0.left + rest0.width / 2, rest0.top + rest0.height * 0.4);
+                v = await settle();
+                const larger = await p.evaluate(() => document.querySelector('.pswp')?.classList.contains('gallery--larger') ?? null);
+                if (v.open !== 1 || v.index !== 0 || larger !== false || v.cursor !== 'default' || JSON.stringify({ img: v.img, caption: v.caption, dots: v.dots, prev: v.prev, next: v.next }) !== was) thirds.push(`${how} in the middle (file ${file}px, shown ${rest0.width.toFixed(1)}px): ${JSON.stringify({ open: v.open, index: v.index, larger, cursor: v.cursor, width: v.img?.width, caption: v.caption })}`);
+            }
+            if (!(file > rest0.width * 1.1)) thirds.push(`the file (${file}px) has no more pixels than the picture shows (${rest0.width.toFixed(1)}px), so the middle proves less`);
+            // The thirds still step after it.
+            v = await at(5 / 6);
             await p.mouse.down(); await p.mouse.up();
             v = await settle();
-            if (!zoomable || v.open !== 1 || !near(v.img.width, file) || v.caption !== 'hidden' || v.dots !== 'hidden' || !hiddenNow(v.prev) || !hiddenNow(v.next) || v.cursor !== 'grab' || v.index !== 0) thirds.push(`a click in the middle (file ${file}px, at rest ${rest0.width.toFixed(1)}px): ${JSON.stringify({ open: v.open, width: v.img?.width, caption: v.caption, next: v.next, cursor: v.cursor, index: v.index })}`);
-            await p.mouse.move(wide ? 80 : 30, H / 2);
-            await p.mouse.down(); await p.mouse.up();
-            v = await settle();
-            if (v.open !== 1 || !near(v.img.width, rest0.width) || v.index !== 0 || v.caption !== 'visible' || (wide && !unlit(v.next, 'next', v))) thirds.push(`a click on the zoomed picture's left side: ${JSON.stringify({ open: v.open, width: v.img?.width, index: v.index, caption: v.caption, next: v.next })}`);
-            await at(1 / 2); await p.mouse.down(); await p.mouse.up(); await settle();
-            await p.keyboard.press('ArrowRight');
-            v = await settle();
-            if (v.index !== 1 || v.img.width > rest0.width * 1.5) thirds.push(`a key while zoomed: photo ${v.index + 1}, ${v.img.width.toFixed(1)}px`);
+            if (v.index !== 1) thirds.push(`after the middle, a click in the right third went to photo ${v.index + 1}`);
             // The last photo: the right third is middle.
             for (let k = v.index; k < count - 1; k++) { await p.keyboard.press('ArrowRight'); await viewRest(p); }
             v = await at(5 / 6);
@@ -3937,19 +3940,25 @@ try {
             } catch (e) { thirds.push(`stopped: ${String(e.message).split('\n')[0]}`); }
             await ctx.close();
             check(wide
-                ? `3. the full view's arrows from 900px and its thirds: both arrows that have a photo to step to show with the controls, 44px buttons at the window's left and right edges in the middle of its height, at least 12px beside the picture, in --link like the close cross, at rest, pointed at and with a third pointed at; the picture's left and right thirds step back and on and give the pointer; the middle (and a side with nothing to step to, and a picture alone) the plain arrow, and a click there shows the picture at one file pixel per screen pixel, its caption, its dots and its arrows hidden, until any click on it or a key; no click on the picture closes the view; an arrow with keyboard focus is --link (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`
-                : `3. the full view's thirds below 900px where the device can hover: the left and right thirds of the picture step back and on, each showing its chevron on that edge of the picture, in the middle of its height, in the ground colour with the soft edge, and the pointer; the middle (and a side with nothing to step to, and a picture alone) no chevron and the plain arrow, and a click there shows the picture at one file pixel per screen pixel, its caption hidden, until any click on it or a key; no click on the picture closes the view; a chevron with keyboard focus shows (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`,
+                ? `3. the full view's arrows from 900px and its thirds: both arrows that have a photo to step to show with the controls, 44px buttons at the window's left and right edges in the middle of its height, at least 12px beside the picture, in --link like the close cross, at rest, pointed at and with a third pointed at; the picture's left and right thirds step back and on and give the pointer; the middle (and a side with nothing to step to, and a picture alone) the plain arrow, and a click or a double click there changes nothing (no zoom, no gallery--larger); no click on the picture closes the view; an arrow with keyboard focus is --link (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`
+                : `3. the full view's thirds below 900px where the device can hover: the left and right thirds of the picture step back and on, each showing its chevron on that edge of the picture, in the middle of its height, in the ground colour with the soft edge, and the pointer; the middle (and a side with nothing to step to, and a picture alone) no chevron and the plain arrow, and a click or a double click there changes nothing (no zoom, no gallery--larger); no click on the picture closes the view; a chevron with keyboard focus shows (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`,
                 thirds.length === 0, thirds.join(' | '));
         }
-        // The middle click at 2 device pixels to the px: one file pixel per screen pixel is half the file's px; where the file has no
-        // more pixels than the picture shows at rest (the narrowest original, shown at the page's size), the middle does nothing.
-        {
+        // The middle does nothing at one and at two device pixels to the px (3 Dec 2026, the owner: "sometimes, not always, clicking in
+        // the middle of a lightbox image zooms / fullscreens it. can we turn that off?"; from 2 Dec a click there showed a file with more
+        // pixels than shown at one file pixel per screen pixel, which is why it happened on some pictures and windows only): on the
+        // photo with the most pixels (more than are shown) and on the narrowest (no more than are shown), a click and then a double
+        // click in the middle leave the picture's box where it was, the view open and no gallery--larger; a click on the ground beside
+        // it then closes the view.
+        // (At 1920 × 1080 with one device pixel to the px, where the narrowest original is shown larger than its file; at 1366 × 710
+        // with two.)
+        for (const [dpr, W, H] of [[1, 1920, 1080], [2, 1366, 710]]) {
             const mid = [];
-            const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, deviceScaleFactor: 2 });
+            const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: dpr });
             const p = await ctx.newPage();
             const tries = [];
             try {
-            const read = () => p.evaluate(() => { const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); const r = img?.getBoundingClientRect(); return { open: document.querySelectorAll('.pswp').length, left: r?.left, top: r?.top, width: r?.width, height: r?.height }; });
+            const read = () => p.evaluate(() => { const root = document.querySelector('.pswp'); const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); const r = img?.getBoundingClientRect(); return { open: document.querySelectorAll('.pswp').length, larger: root?.classList.contains('gallery--larger') ?? null, left: r?.left, top: r?.top, width: r?.width, height: r?.height }; });
             const manifest = JSON.parse(readFileSync(join(dist, 'images/manifest.json'), 'utf8')).entries;
             const all = published.flatMap(q => photos(q).map((im, k) => ({ q, k, pic: manifest[String(im.image).replace(/^\/?images\//, '')] }))).filter(x => x.pic?.width);
             const big = [...all].sort((x, y) => y.pic.width * y.pic.height - x.pic.width * x.pic.height)[0];
@@ -3963,22 +3972,28 @@ try {
                 await p.click(`project-slides:nth-of-type(${n + 1}) .current .frame`);
                 await viewRest(p);
                 const before = await read();
-                await p.mouse.click(before.left + before.width / 2, before.top + before.height * 0.4);
+                const more = x.pic.width / dpr >= before.width * 1.1;
+                const cx = before.left + before.width / 2;
+                const cy = before.top + before.height * 0.4;
+                const same = (a) => a.open === 1 && a.larger === false && ['left', 'top', 'width', 'height'].every(k => Math.abs(a[k] - before[k]) <= 0.6);
+                await p.mouse.click(cx, cy);
                 await viewRest(p);
                 await p.waitForTimeout(400);
-                const after = await read();
-                const actual = x.pic.width / 2;
-                const more = actual >= before.width * 1.1;
-                tries.push(`${what} (${x.q.data.slug}, ${x.pic.width}px): ${before.width.toFixed(1)} → ${after.width?.toFixed(1)}px`);
-                if (after.open !== 1 || (more ? Math.abs(after.width - actual) > 1 : Math.abs(after.width - before.width) > 1)) mid.push(tries.at(-1) + (more ? `, not ${actual}` : ', not unchanged'));
-                if (what === 'the most pixels' && !more) mid.push(`${what}: no more pixels than shown, so this proves nothing`);
-                if (what === 'the narrowest' && more) mid.push(`${what}: more pixels than shown, so this proves nothing`);
-                await p.keyboard.press('Escape');
-                await viewGone(p);
+                const clicked = await read();
+                await p.mouse.dblclick(cx, cy);
+                await viewRest(p);
+                await p.waitForTimeout(400);
+                const doubled = await read();
+                tries.push(`${what} (${x.q.data.slug}, ${x.pic.width}px, shown ${before.width.toFixed(1)}px): ${clicked.width?.toFixed(1)}, ${doubled.width?.toFixed(1)}px`);
+                if (!same(clicked) || !same(doubled)) mid.push(`${tries.at(-1)}: ${JSON.stringify({ before, clicked, doubled })}`);
+                if (what === 'the most pixels' && !more) mid.push(`${what}: no more pixels than shown, so this proves less`);
+                if (what === 'the narrowest' && more) mid.push(`${what}: more pixels than shown`);
+                await p.mouse.click(Math.max(5, before.left / 2), before.top + before.height / 2);
+                if (!(await viewGone(p))) { mid.push(`${what}: a click on the ground beside the picture did not close the view`); await p.keyboard.press('Escape'); await viewGone(p); }
             }
             } catch (e) { mid.push(`stopped: ${String(e.message).split('\n')[0]}`); }
             await ctx.close();
-            check(`3. with 2 device pixels to the px a click in the middle of the full view's picture shows a file with more pixels than shown at one file pixel per screen pixel (half its px), and does nothing to one without (${tries.join('; ')}; 1366 × 710)`, mid.length === 0, mid.join(' | '));
+            check(`3. with ${dpr} device pixel${dpr > 1 ? 's' : ''} to the px a click and a double click in the middle of the full view's picture change nothing, on a file with more pixels than shown and on one without: the picture where it was, the view open, no gallery--larger; a click on the ground beside it closes the view (${tries.join('; ')}; ${W} × ${H})`, mid.length === 0, mid.join(' | '));
         }
         // No zoom cursor anywhere (the owner: "let's remove the + and - zoom mouse pointers, they're distracting"): none in the site's
         // own stylesheets, and where a photo or a picture opens its cursor is the pointer (a defined set's photo, a photo alone; the
@@ -8348,7 +8363,8 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 const read = () => page.evaluate(() => {
                     const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop();
                     const bar = document.querySelector('.gallery-under');
-                    return { open: document.querySelectorAll('.pswp').length, width: img ? img.getBoundingClientRect().width : 0, bar: bar ? getComputedStyle(bar).visibility : '' };
+                    const dots = document.querySelector('.gallery-under .dots');
+                    return { open: document.querySelectorAll('.pswp').length, width: img ? img.getBoundingClientRect().width : 0, bar: bar ? getComputedStyle(bar).visibility : '', dots: dots ? getComputedStyle(dots).visibility : 'none', larger: document.querySelector('.pswp')?.classList.contains('gallery--larger') ?? null, cursor: img ? getComputedStyle(img).cursor : '' };
                 });
                 const atRest = await read();
                 const file = await page.evaluate(() => Number(document.querySelector('project-slides .slide.current img').getAttribute('width')));
@@ -8367,7 +8383,33 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
                 const pinched = await read();
                 await page.keyboard.press('Escape');
                 await viewGone(page);
-                check(`3. on a touch screen in the full view a double tap zooms nothing, and two fingers pinch the picture larger, up to its file's own size and no further (${file}px wide), the bar hidden while it is larger`, atRest.open === 1 && atRest.bar === 'visible' && doubled.open === 1 && Math.abs(doubled.width - atRest.width) <= 1 && pinched.open === 1 && pinched.width > atRest.width * 1.5 && pinched.width <= file + 1 && pinched.bar === 'hidden', JSON.stringify({ atRest, doubled, pinched, file }));
+                check(`3. on a touch screen in the full view a double tap zooms nothing, and two fingers pinch the picture larger, up to its file's own size and no further (${file}px wide), the caption and the dots hidden while it is larger (gallery--larger, the grab cursor)`, atRest.open === 1 && atRest.bar === 'visible' && atRest.dots === 'visible' && atRest.larger === false && doubled.open === 1 && Math.abs(doubled.width - atRest.width) <= 1 && doubled.larger === false && pinched.open === 1 && pinched.width > atRest.width * 1.5 && pinched.width <= file + 1 && pinched.bar === 'hidden' && pinched.dots === 'hidden' && pinched.larger === true && pinched.cursor === 'grab', JSON.stringify({ atRest, doubled, pinched, file }));
+            }
+            // From 900px on a touch screen the arrows at the window's edges show with the other controls and are hidden while a pinch has
+            // the picture larger (the mouse can no longer make it larger since 3 Dec 2026, so a pinch is the one way to try it).
+            {
+                const wctx = await browser.newContext({ viewport: { width: 1366, height: 710 }, hasTouch: true });
+                const wp = await wctx.newPage();
+                const wrong = [];
+                try {
+                    await wp.goto(`${base}/projects/${many.data.slug}/`);
+                    await slidesReady(wp);
+                    const f = await wp.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, 'project-slides:first-of-type .current .frame');
+                    await wp.touchscreen.tap(f.x, f.y);
+                    await viewRest(wp);
+                    const arrow = () => wp.evaluate(() => { const a = document.querySelector('.pswp__button--arrow--next'); const img = [...document.querySelectorAll('.pswp__item[aria-hidden="false"] img.pswp__img')].pop(); const r = img.getBoundingClientRect(); return { vis: a ? getComputedStyle(a).visibility : '', larger: document.querySelector('.pswp').classList.contains('gallery--larger'), width: r.width, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; });
+                    const before = await arrow();
+                    const cdp3 = await wctx.newCDPSession(wp);
+                    const c = { x: before.cx, y: before.cy };
+                    await cdp3.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x - 20, y: c.y, id: 1 }, { x: c.x + 20, y: c.y, id: 2 }] });
+                    for (let k = 1; k <= 17; k++) await cdp3.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x - 20 - 10 * k, y: c.y, id: 1 }, { x: c.x + 20 + 10 * k, y: c.y, id: 2 }] });
+                    await cdp3.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                    await wp.waitForTimeout(700);
+                    const after = await arrow();
+                    if (before.vis !== 'visible' || before.larger || after.vis !== 'hidden' || !after.larger || !(after.width > before.width * 1.2)) wrong.push(JSON.stringify({ before, after }));
+                } catch (e) { wrong.push(`stopped: ${String(e.message).split('\n')[0]}`); }
+                await wctx.close();
+                check(`3. from 900px on a touch screen the full view's arrows at the window's edges show, and are hidden while two fingers have pinched the picture larger (${many.data.slug}, 1366 × 710)`, wrong.length === 0, wrong.join(' | '));
             }
         }
         // A swipe on the page's photo (2 Dec 2026): sideways it steps to the next photo when the finger lifts, and back; the page
