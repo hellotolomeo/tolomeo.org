@@ -309,7 +309,7 @@ project-index .tag:hover {
     border-radius: 12px 4px 4px 12px / 4px;
   }
 
-  @supports not selector(::-webkit-scrollbar) {
+  @supports (not selector(::-webkit-scrollbar)) or (-moz-appearance: none) {
     project-index :is(.scroll, .rows) {
       scrollbar-width: thin;
       scrollbar-color: var(--thumb) transparent;
