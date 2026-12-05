@@ -7963,6 +7963,65 @@ check(`6. at ${width}px every sub-project's row (${kids.length}) has no bullet, 
             await a.close();
             await b.close();
         }
+        // Firefox draws nothing with ::-webkit-scrollbar and takes the standard pair (scrollbar-width, scrollbar-color)
+        // for the two columns. 5 Dec 2026, the owner: "without breaking how scroll bars work / appear in chrome, is it
+        // possible to improve them in Mullvad browser and Firefox (make them a uniform thickness/ color, make sure the
+        // background stays the same)". The pair stood under "@supports not selector(::-webkit-scrollbar)" alone; Firefox
+        // 153, 154 and the long-term release 153 (Mullvad Browser 16) count that selector as supported, so there the
+        // columns kept Firefox's default bar beside the page's own thin one. It now stands where that test holds or
+        // where -moz-appearance is known, which is every Firefox and no other engine. Read from the built stylesheet,
+        // since no Firefox runs here: the pair is set once, on the two scrollers, in the thumb colour on a clear
+        // track, under exactly that condition, and after the rule that sets both properties back to auto. The reading
+        // is tried on made-up stylesheets too (the old condition, the pair under no condition, the pair before the
+        // reset). And in this browser neither half of the condition holds, both properties compute to auto on both
+        // scrollers, so its ::-webkit-scrollbar bars are the ones drawn (the checks above measure them).
+        {
+            const GATE = '(not selector(::-webkit-scrollbar)) or (-moz-appearance: none)';
+            const flat = (s) => s.replace(/\s+/g, ' ').trim();
+            const firefoxPair = (css) => {
+                const why = [];
+                const pairs = [...css.matchAll(/scrollbar-width:\s*thin/g)];
+                if (pairs.length !== 1) return [`scrollbar-width: thin is set ${pairs.length} times in the stylesheet, not once`];
+                const at = pairs[0].index;
+                const open = css.lastIndexOf('{', at);
+                const selector = flat(css.slice(Math.max(css.lastIndexOf('{', open - 1), css.lastIndexOf('}', open - 1)) + 1, open));
+                if (selector !== 'project-index :is(.scroll, .rows)') why.push(`the pair is set on "${selector}"`);
+                const rule = flat(css.slice(open + 1, css.indexOf('}', at)));
+                if (rule !== 'scrollbar-width: thin; scrollbar-color: var(--thumb) transparent;') why.push(`the rule holds "${rule}"`);
+                const supports = css.lastIndexOf('@supports', open);
+                const condition = supports < 0 ? '' : flat(css.slice(supports + '@supports'.length, css.indexOf('{', supports)));
+                const inside = supports >= 0 && css.indexOf('{', supports) === css.lastIndexOf('{', open - 1);
+                if (!inside) why.push('the pair is not directly inside an @supports block');
+                else if (condition !== GATE) why.push(`the pair stands under "@supports ${condition}"`);
+                const reset = css.search(/scrollbar-width:\s*auto;\s*scrollbar-color:\s*auto;/);
+                if (reset < 0) why.push('no rule sets both properties back to auto');
+                else if (reset > at) why.push('the pair comes before the rule that sets both properties back to auto, which then wins');
+                return why;
+            };
+            const builtCss = readFileSync(join(dist, 'components/project-index.css'), 'utf8');
+            const reset = 'project-index :is(.scroll, .rows) { overflow-y: auto; scrollbar-width: auto; scrollbar-color: auto; }';
+            const pair = 'project-index :is(.scroll, .rows) { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }';
+            const made = [
+                ['the rule as built', `@media (min-width: 720px) { ${reset} @supports ${GATE} { ${pair} } }`, true],
+                ['the old condition', `@media (min-width: 720px) { ${reset} @supports not selector(::-webkit-scrollbar) { ${pair} } }`, false],
+                ['the pair under no condition', `@media (min-width: 720px) { ${reset} ${pair} }`, false],
+                ['the pair before the reset', `@media (min-width: 720px) { @supports ${GATE} { ${pair} } ${reset} }`, false],
+                ['the pair set twice', `@media (min-width: 720px) { ${reset} @supports ${GATE} { ${pair} } } html { scrollbar-width: thin; }`, false],
+                ['another colour', `@media (min-width: 720px) { ${reset} @supports ${GATE} { ${pair.replace('transparent', 'var(--ground)')} } }`, false],
+            ].filter(([, css, good]) => (firefoxPair(css).length === 0) !== good).map(([name]) => `the reading gets a made-up stylesheet wrong: ${name}`);
+            const page = await open(shown, 1366, 710);
+            const here = await page.evaluate((gate) => ({
+                gate: CSS.supports(gate),
+                moz: CSS.supports('(-moz-appearance: none)'),
+                webkit: CSS.supports('selector(::-webkit-scrollbar)'),
+                scrollers: [...document.querySelectorAll('project-index .scroll, project-index .rows')].map(s => `${getComputedStyle(s).scrollbarWidth} / ${getComputedStyle(s).scrollbarColor}`),
+            }), GATE);
+            await page.close();
+            const wrong = [...firefoxPair(builtCss), ...made];
+            if (here.gate || here.moz || !here.webkit) wrong.push(`in this browser the condition is ${here.gate} (-moz-appearance ${here.moz}, selector(::-webkit-scrollbar) ${here.webkit})`);
+            if (here.scrollers.length !== 2 || here.scrollers.some(s => s !== 'auto / auto')) wrong.push(`in this browser the two scrollers compute to ${here.scrollers.join(' and ')}`);
+            check('6. every Firefox gets the two columns\' thin bar in the thumb colour on a clear track: the standard pair stands under "@supports (not selector(::-webkit-scrollbar)) or (-moz-appearance: none)", once, after the rule that sets both properties back to auto (Firefox 153, 154 and the long-term release 153, so Mullvad Browser 16, count the selector as supported and draw nothing with it); in this browser neither half holds and both properties stay auto, so its own bars are drawn', wrong.length === 0, wrong.slice(0, 5).join('; '));
+        }
         check('6. with the scroll bars shown, every cell, every thumbnail, the list\'s three columns in every row and the words "Projects" and "tags" are where they are with the bars hidden, to the hundredth of a pixel (720, 800, 1024, 1366 and 1920px)', moved.length === 0, moved.join(', '));
         await shown.close();
     }
