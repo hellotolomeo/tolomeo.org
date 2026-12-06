@@ -1,6 +1,6 @@
 {#- One set of a project's photos, one at a time: the current photo (`.frame` is its box: no border since 19 Nov 2026, only the shadow), its chevrons (below 900px at either end of the caption's row, from 900px on the photo's edges), the dots of a set of several photos (one per photo, this slide's marked) and its caption. -#}
 {#- `index` and `near` exist only in the browser; the server renders the first photo as the current one. -#}
-{#- The current photo and the next load right away in the set at the top of the page (`eager`), and in any other once it has come on screen (`near`). -#}
+{#- The current photo and the next load right away in the set at the top of the page (`eager`), and in any other once it has come on screen (`near`); once the visitor has stepped, the two after the current one. -#}
 {% set index = index | default(0) %}
 {% set ahead = eager or (near | default(false)) %}
 <ol class="slides" aria-label="{{ label }}">
@@ -34,7 +34,7 @@
   width="{{ g.width }}"
   height="{{ g.height }}"
   alt="{{ g.alt }}"
-  loading="{{ 'eager' if ahead and loop.index0 <= index + 1 else 'lazy' }}"
+  loading="{{ 'eager' if ahead and loop.index0 <= index + (2 if index > 0 else 1) else 'lazy' }}"
   decoding="sync"
 ></picture>
 {% if not loop.last %}
