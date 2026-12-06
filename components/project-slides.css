@@ -270,27 +270,3 @@ project-slides:not(:defined) .slide:not(:first-child) {
     transition: opacity 0.2s;
   }
 }
-
-project-slides .frame {
-  position: relative;
-}
-
-project-slides .frame::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to right, rgb(0 0 255 / 0.5) 33.333%, rgb(255 255 0 / 0.5) 33.333% 66.667%, rgb(255 0 0 / 0.5) 66.667%);
-  pointer-events: none;
-}
-
-project-slides .slide:first-child .frame::after {
-  background: linear-gradient(to right, rgb(255 255 0 / 0.5) 66.667%, rgb(255 0 0 / 0.5) 66.667%);
-}
-
-project-slides .slide:last-child .frame::after {
-  background: linear-gradient(to right, rgb(0 0 255 / 0.5) 33.333%, rgb(255 255 0 / 0.5) 33.333%);
-}
-
-project-slides .slide:only-child .frame::after {
-  background: rgb(255 255 0 / 0.5);
-}
