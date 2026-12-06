@@ -80,9 +80,10 @@ text comes first, then the picture. Each has these fields:
 A single asterisk used as a footnote mark, right after a word in the text (`decolonial*`) or
 at the start of the footnote, is printed as an asterisk.
 
-A visitor can click the picture (on a phone: tap it) to see it as large as the window allows, with its
-caption on a light bar over its lower edge; the cross at the top right, a click beside the picture or the Esc
-key closes it again.
+A visitor can click the picture (on a phone: tap it) to see it on its own, on a dark see-through
+background, as large as the window allows but not blown up beyond the file's own pixels (and never
+smaller than on the page). The caption is not shown there: it stays under the picture on the page.
+The cross at the top right, a click beside the picture or the Esc key closes it again.
 
 Press **Save** when you're done.
 
@@ -182,9 +183,9 @@ Photos live in **Media**, in one folder per project: `images/projects/<slug>`.
 3. Fill in **Description of the photo**: say what is in it, for people who can't see it,
    e.g. "Three risograph posters pinned to a white wall". If you leave it empty, the
    project title is used.
-4. Optional: **Caption** is a line shown under the photo on the project page. Put
-   asterisks around words to slant them, like a book title: `Printed for *Not My Sister*`.
-   Leave it empty for no caption.
+4. Optional: **Caption** is a line shown under the photo on the project page (not when
+   the photo is opened large). Put asterisks around words to slant them, like a book title:
+   `Printed for *Not My Sister*`. Leave it empty for no caption.
 5. Optional: **Set** splits the photos into groups. Photos with the same number are shown
    together, one at a time with the arrows. On a computer the sets stand one under the
    other in the left half of the page, set 1 first, and scrolling moves through them while
@@ -200,13 +201,18 @@ Photos live in **Media**, in one folder per project: `images/projects/<slug>`.
    is decided by the set numbers, not by the order of the list.
 7. Press **Save**.
 
-**How a visitor looks at the photos.** One photo shows at a time. The arrows (on a wide
+**How a visitor looks at the photos.** One photo shows at a time. A click on the right third
+of the photo (on a phone: a tap) goes to the next one and a click on its left third to the
+one before, anywhere from the photo's top to its bottom. So do the pink arrows (on a wide
 screen on the photo's left and right edges, on a phone at either end of the caption), the
-dots under the photo (one per photo), a swipe on a phone or the left and right arrow keys go
-to another one. A
-click on a photo (on a phone: a tap) opens it as large as the window allows, with its caption on a light
-bar over its lower edge; there the arrows, the arrow keys or a swipe go through the photos of its set, and the
-cross at the top right, a click beside the photo or the Esc key closes it again.
+dots under the photo (one per photo), a swipe on a phone and the left and right arrow keys.
+A click or tap on the middle of the photo opens it on its own, on a dark see-through
+background, as large as the window allows but not blown up beyond the file's own pixels
+(and never smaller than on the page), with no dots and no caption. (On the first photo a click on the left third opens it too, and on the
+last photo a click on the right third: there is no photo to go to on that side.) There the
+arrows at the window's edges (on a computer), the arrow keys or a swipe go through the
+photos of its set, and the cross at the top right, a click beside the photo or the Esc key
+closes it again.
 
 ## Set a thumbnail
 

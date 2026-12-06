@@ -36,16 +36,18 @@ JavaScript, tag filtering, every address a built page points at, project URLs an
 (one slideshow each, the header that stays; from 900px the photos in the left half and the project's
 information in place on the right, nothing snapping, the words "previous" and "next" in the window's
 corners; below 900px one column, the information directly under the last set, nothing snapping,
-and nothing moving when the slideshow's script arrives), the full
-view a click opens on a picture, the About and Collaborations pages, 390px width, the CMS fields, the home
+and nothing moving when the slideshow's script arrives; a click or tap on a photo's left or right
+third steps and one on its middle opens it; two photos load ahead once the visitor has stepped), the
+full view (the picture alone on a dark ground, no dots and no caption, off-white cross and arrows),
+the About and Collaborations pages, 390px width, the CMS fields, the home
 page (its intro, the index that fills the window from 720px, the columns' own scroll bars and
 keys, a thumbnail and its row highlighted together, a row that opens its project from its date and
 its title's column, the list's three one-line columns, where text too long for a column is cut with
 a fade and slides while its row is pointed at, the one-column layout below 720px), zero DOM
-mutations on first render, no console errors). About 7 minutes.
-Two behaviours of a page with several photo sets (a later set's chevron; a click on one set's photo
-and at once on another's) are checked on a made-up project page, because the content need not have
-such a project: the script makes it with the site's own data layer and templates and serves it from
+mutations on first render, no console errors). About 12 minutes.
+What only a page with several sets of several photos can show (a later set's chevron and its
+thirds, the full view opened on it, what it loads ahead) is checked on a made-up project page,
+because the content need not have such a project: the script makes it with the site's own data layer and templates and serves it from
 memory on a second local port. Nothing of it is written to `content/`, `images/` or `dist/`.
 Needs Chromium for Playwright (`npx playwright install chromium`, or set `CHROMIUM_PATH`).
 
@@ -93,14 +95,17 @@ tag; in the browser the class renders the same template from its state and morph
 first render changes nothing. On the home page, `<project-index>` carries the published projects as
 JSON; a tag click is one `setState()` that removes only the rows and cells that stop matching. On a
 project page there is one `<project-slides>` per set of photos (`images[].set`), one under the
-other, each carrying its photos; every one is in the HTML, and the chevrons, the dots, a swipe or the arrow keys change which one shows in the set on screen. The header stays at the top of the
+other, each carrying its photos; every one is in the HTML, and the chevrons, a click or tap on the photo's left or right third, the dots, a swipe or the arrow keys change which one shows in the set on screen. The header stays at the top of the
 window. From 900px wide the sets are the left half of the page and the project's information (plain
 HTML: description, type, role, client, years, more details) stays in place on the right; below
 900px the information comes directly after the sets, and nothing snaps. The words "previous" and "next" link to the project before and the project after
 in the Index's order. The About and Collaborations pages are one template: a text with one picture.
-`client/gallery.js` opens a photo or picture in the full view on a click (PhotoSwipe's core,
-vendored in `lib/vendor/`, fetched the first time the pointer comes onto a picture); it is the one
-script outside the components, and it touches nothing until then.
+`client/gallery.js` opens a photo (a click or tap on its middle third) or the picture of a page of
+text in the full view: the picture alone on a dark see-through ground, at most one pixel of its
+file to a pixel of the screen (and never smaller than on the page), with a cross and, in a set,
+arrows (PhotoSwipe's core, vendored in `lib/vendor/`, fetched the first
+time the pointer comes onto a picture); it is the one script outside the components, and it touches
+nothing until then.
 
 ## Deploying
 
