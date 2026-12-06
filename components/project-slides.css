@@ -219,6 +219,10 @@ project-slides:not(:defined) .slide:not(:first-child) {
     content: none;
   }
 
+  project-slides .arrow svg {
+    filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+  }
+
   project-slides .arrow path {
     stroke-width: 2;
   }
