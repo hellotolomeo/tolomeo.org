@@ -346,6 +346,10 @@ const photoWidth = (a, vw, vh) => {
 };
 // The colour of a chevron on or under a project photo: --link, as the browser gives it back.
 const CHEVRON = 'rgb(153, 86, 122)';
+// Its edge from 900px, where it lies on the photo: a soft white glow, one 2px drop shadow in white at 0.6, as the browser
+// gives it back (6 Dec 2026, the owner: "is it possible for the pink arrows to have a slight white shadow outline", and, of a
+// 1px white shadow laid twice, on a dark photo: "softer"). Below 900px it stands on the page's ground and has none.
+const CHEVRON_EDGE = 'drop-shadow(rgba(255, 255, 255, 0.6) 0px 0px 2px)';
 // From 900px on a page with "previous" the row under a photo (its dots and its caption) keeps a side column of
 // at least CLEAR px from the half's left edge: the word ends 48.4px into the half, so 11.6px of air are left.
 const CLEAR = 60;
@@ -1260,9 +1264,9 @@ const infoOff = (at) => {
 // below 900px. Below 900px the chevrons are in that row's side columns, at its very ends, 44px tall in the
 // middle of the row (52px with the 8px above them); from 900px they are on the photo, 44 × 44 at its left and
 // right edges in the middle of its height, no disc.
-// The chevron's drawing is 12.4 × 14.3 in the link colour at every width, fully opaque, with no edge (6 Dec 2026, the
-// owner: "let's try making these arrows site pink"; from 900px it was the ground colour at 0.8 with a soft edge of the
-// text colour from 2 Dec until then).
+// The chevron's drawing is 12.4 × 14.3 in the link colour at every width, fully opaque (6 Dec 2026, the owner: "let's
+// try making these arrows site pink"; from 900px it was the ground colour at 0.8 with a soft edge of the text colour
+// from 2 Dec until then); from 900px, on the photo, with a soft white edge (CHEVRON_EDGE), below 900px with none.
 // A set is as tall as its photo, its dots and that row. From 900px a set that is alone on its page ends where
 // the row ends, its caption's 8px of bottom margin not counted; one of several sets ends 20px under its row (the last of them 52px more, on a page with
 // "previous"). Returns what is off, or ''.
@@ -1336,10 +1340,12 @@ const offDesign = (set, at) => {
             if (!near(g.top + g.height / 2, arrow.top + arrow.height / 2, 0.05)) off.push(`${name} chevron's drawing not in the middle of its button`);
         }
         if (!near(g.width, 12.4, 0.05) || !near(g.height, 14.3, 0.05)) off.push(`${name} chevron's drawing ${g.width}×${g.height}`);
-        // The link colour, fully opaque, with no edge, on the photo as under it (6 Dec 2026, the owner: "let's try making these
-        // arrows site pink"): the button's colour, and the line of its drawing as it is drawn.
+        // The link colour, fully opaque, on the photo as under it (6 Dec 2026, the owner: "let's try making these arrows site
+        // pink"): the button's colour, and the line of its drawing as it is drawn, on the photo with its soft white edge and
+        // under it with none.
         const drawn = arrow.look.split(' | ').slice(0, 3).join(' | ');
-        if (arrow.colour !== CHEVRON || drawn !== `${CHEVRON} | none | 1`) off.push(`${name} chevron ${arrow.colour}, drawn ${drawn}, not ${CHEVRON} | none | 1`);
+        const wantDrawn = `${CHEVRON} | ${d.wide ? CHEVRON_EDGE : 'none'} | 1`;
+        if (arrow.colour !== CHEVRON || drawn !== wantDrawn) off.push(`${name} chevron ${arrow.colour}, drawn ${drawn}, not ${wantDrawn}`);
     }
     const dots = set.count > 1 ? (d.wide ? 25 : 28) : 0;
     const height = frame.height + dots + tall + (d.wide ? (at.sets.length === 1 ? 0 : 20) + (set.last && at.prev ? 52 : 0) : 0);
@@ -4684,12 +4690,12 @@ try {
             if (oneSet) {
                 const at = await open(oneSet);
                 const off = [offDesign(at.sets[0], at), await headOff(at)].filter(Boolean).join('; ');
-                check(`3. at 1366 × 710 a project page opens with its photo directly under the 71px header, in the left half of the page and right-aligned to its centre, as large as fits, its dots and its caption under it and its chevrons on its edges, drawn in the link colour, fully opaque, with no edge; back at the left of the header, the title in the middle of the page (${oneSet.data.slug})`,
+                check(`3. at 1366 × 710 a project page opens with its photo directly under the 71px header, in the left half of the page and right-aligned to its centre, as large as fits, its dots and its caption under it and its chevrons on its edges, drawn in the link colour, fully opaque, with a soft white edge; back at the left of the header, the title in the middle of the page (${oneSet.data.slug})`,
                     at.sets.length === 1 && off === '' && near(at.sets[0].top, 71) && at.y === 0, off || `${at.sets.length} set, its top at ${at.sets[0].top}, the page at ${at.y}`);
             }
             for (const [width, height] of [[1366, 710], [900, 600]]) {
                 const { wrong, corners, idle, tally } = await sweep(width, height);
-                check(`3. at ${width} × ${height} every photo of every project is as large as fits its half of the page and the window under the header, the side that limits it exactly on its limit, right-aligned to the centre, without a border, the shadow around it, its picture over the whole box, in a set of several photos its dots under it, then its caption between side columns (on a page with "previous" at least ${CLEAR}px from the half's left edge), its chevrons on its edges in the middle of its height, their drawing in the link colour, fully opaque, with no edge and no disc, and nothing over anything else; its sizes attribute gives its width to the pixel (${told(tally)}; ${tally.dotted} with dots)`,
+                check(`3. at ${width} × ${height} every photo of every project is as large as fits its half of the page and the window under the header, the side that limits it exactly on its limit, right-aligned to the centre, without a border, the shadow around it, its picture over the whole box, in a set of several photos its dots under it, then its caption between side columns (on a page with "previous" at least ${CLEAR}px from the half's left edge), its chevrons on its edges in the middle of its height, their drawing in the link colour, fully opaque, with a soft white edge and no disc, and nothing over anything else; its sizes attribute gives its width to the pixel (${told(tally)}; ${tally.dotted} with dots)`,
                     wrong.length === 0 && tally.photos === published.reduce((n, p) => n + photos(p).length, 0), wrong.slice(0, 3).join(' | '));
                 check(`3. at ${width} × ${height} "previous" and "next", fixed in the window's lower corners, lie over no caption, no dot, no line of the information and no chevron, every photo as large as its room: with each set directly under the header, for every photo of it, and at the end of the page, on every project page`, corners.length === 0, corners.slice(0, 4).join(' | '));
                 check(`3. at ${width} × ${height} a project page with one set of photos is only as long as what is under its photo, or its information, makes it: nothing under the caption's row adds to the page, so a page whose photo, dots, caption and information are all in the window has nothing to scroll (how far the page scrolls, read for each of the ${tally.lone} photos on such pages; with ${tally.still} of them it does not scroll at all)`,
@@ -4873,7 +4879,7 @@ try {
                     const off = [offDesign(at.sets[n], at), overlapping(at.sets[n], at)].filter(Boolean).join('; ');
                     if (off) wrong.push(`set ${n + 1}: ${off}`);
                 }
-                check(`3. in the browser the made-up page with several sets is a project page like any other: one slideshow per set, in set order, one directly under the other, each with its own photos and showing its first; the first photo loaded; each set's first photo, its caption and its chevrons as the design has them at 1366 × 710, the chevrons in the link colour (${MADE_SETS.join(' + ')} photos)`, wrong.length === 0, wrong.slice(0, 4).join('; '));
+                check(`3. in the browser the made-up page with several sets is a project page like any other: one slideshow per set, in set order, one directly under the other, each with its own photos and showing its first; the first photo loaded; each set's first photo, its caption and its chevrons as the design has them at 1366 × 710, the chevrons in the link colour with their soft white edge (${MADE_SETS.join(' + ')} photos)`, wrong.length === 0, wrong.slice(0, 4).join('; '));
             }
             // The "next" chevron of a later set that has photos to move through: it moves that set on and no other, and
             // focus stays in that set, on a chevron. Tried on the made-up page on every run, and on a project of the
@@ -5058,7 +5064,7 @@ try {
             }
             for (const [width, height] of [[390, 844], [320, 640], [899, 700]]) {
                 const { wrong, tally } = await sweep(width, height);
-                check(`3. at ${width} × ${height} every project page opens at its top with its photo under the header, not behind it (${tally.wrapped} with a title of two lines), and every photo of every project is as large as fits the page less 24px on either side and the window under the header less the caption's room, the side that limits it exactly on its limit, in the middle of the page, without a border, the shadow around it, its picture over the whole box; its caption is between the two chevrons at the page's edges, drawn in the link colour, and nothing lies over anything else or reaches outside the page; its sizes attribute gives its width to the pixel (${told(tally)})`,
+                check(`3. at ${width} × ${height} every project page opens at its top with its photo under the header, not behind it (${tally.wrapped} with a title of two lines), and every photo of every project is as large as fits the page less 24px on either side and the window under the header less the caption's room, the side that limits it exactly on its limit, in the middle of the page, without a border, the shadow around it, its picture over the whole box; its caption is between the two chevrons at the page's edges, drawn in the link colour with no edge, and nothing lies over anything else or reaches outside the page; its sizes attribute gives its width to the pixel (${told(tally)})`,
                     wrong.length === 0 && tally.photos === published.reduce((n, p) => n + photos(p).length, 0), wrong.slice(0, 3).join(' | '));
             }
             await page.setViewportSize({ width: 390, height: 844 });
