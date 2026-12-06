@@ -3,12 +3,13 @@ import BaseComponent from '../client/lib/BaseComponent.js';
 /**
  * One set of a project page's photos, one at a time; a page has one of these
  * per set, one under the other. Every photo is in the HTML; `index` says which
- * is the current one, and the stylesheet shows only that. The chevrons, a
+ * is the current one, and the stylesheet shows only that. The chevrons, the
  * dots (one per photo; one tab stop, the arrow keys, Home and End move along
  * them), a swipe on the photo (touch) and the left / right arrow keys move
  * through them; the chevron that leads nowhere is not printed, so the first
  * photo has no "previous" and the last no "next". The next photo is loaded
- * ahead. A click on the photo's left third steps back and on its right third
+ * ahead, and the two after the current one once the visitor has stepped. A
+ * click on the photo's left third steps back and on its right third
  * on; a click on its middle third opens it in
  * the full view (client/gallery.js), which steps through the set and moves
  * this one with it (goTo()).

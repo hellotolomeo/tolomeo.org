@@ -81,8 +81,8 @@ server/             build-time only: content.js (data layer), markdown.js, image
 shared/pages/       page templates (index, project, sheet: About and Collaborations, 404)
 components/         project-index (the home page: grid + list + filter),
                     project-slides (one set of a project page's photos, one at a time)
-client/             browser only: main.js and project.js (page entries), gallery.js (a click
-                    opens a picture in the full view), template-env.js, lib/ (BaseComponent), site.css, project.css,
+client/             browser only: main.js and project.js (page entries), gallery.js (a click on a
+                    photo's middle third, or on a page of text's picture, opens it in the full view), template-env.js, lib/ (BaseComponent), site.css, project.css,
                     sheet.css; the build adds covers.css, slides.css and figures.css (proportions)
 lib/                vendor/ (nunjucks, idiomorph, PhotoSwipe's core), filters.js, zeldman/ (upstream docs + UPSTREAM hash)
 scripts/            prepare-images, normalize-images (CI), verify; import-site-data,
@@ -103,7 +103,7 @@ in the Index's order. The About and Collaborations pages are one template: a tex
 `client/gallery.js` opens a photo (a click or tap on its middle third) or the picture of a page of
 text in the full view: the picture alone on a dark see-through ground, at most one pixel of its
 file to a pixel of the screen (and never smaller than on the page), with a cross and, in a set,
-arrows (PhotoSwipe's core, vendored in `lib/vendor/`, fetched the first
+arrows, but no arrows on a touch screen below 900px wide, where a swipe steps (PhotoSwipe's core, vendored in `lib/vendor/`, fetched the first
 time the pointer comes onto a picture); it is the one script outside the components, and it touches
 nothing until then.
 

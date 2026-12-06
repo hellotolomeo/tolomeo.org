@@ -1,4 +1,5 @@
-// The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
+// The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`: on its
+// middle third, or on a side third that leads nowhere; a side third with a photo to go to steps) or on a
 // picture marked `data-zoom` opens it over the page, filling the browser's window (never the whole
 // screen) on a dark see-through ground, the picture alone, as large as the window allows less a margin
 // and never above its file's own pixels (6 Dec 2026, the owner: no dots, no captions, an "X" and arrows
@@ -23,8 +24,8 @@ const FADE = 200;
 // it. Until then it was the page's ground colour at 0.9.
 const GROUND = 0.8;
 // The room kept round the picture (2 Dec 2026, the owner: "with making it less fullscreen, should we revert
-// to how it was before we went fullscreen?"): MARGIN px on every side from WIDE px, above and below only
-// in a narrower window (the page's own photo is already the page less 24px a side there). From WIDE px the arrows are at the window's left and right edges, outside
+// to how it was before we went fullscreen?"): MARGIN px above and below, and none at the sides
+// in a window narrower than WIDE px (the page's own photo is already the page less 24px a side there). From WIDE px the arrows are at the window's left and right edges, outside
 // the picture (3 Dec 2026, the owner: "maybe the arrows go inside the image when it's on the project detail
 // page and out of the image when it's on the image detail page (lightbox)"), so there the picture keeps
 // SIDE px from those edges (a 44px button and 12px of air), a picture alone as well, so every picture

@@ -83,7 +83,9 @@ at the start of the footnote, is printed as an asterisk.
 A visitor can click the picture (on a phone: tap it) to see it on its own, on a dark see-through
 background, as large as the window allows but not blown up beyond the file's own pixels (and never
 smaller than on the page). The caption is not shown there: it stays under the picture on the page.
-The cross at the top right, a click beside the picture or the Esc key closes it again.
+The cross at the top right, a click beside the picture or the Esc key closes it again. (On a
+phone a tap beside the picture does not close it: it hides the cross, and the next tap shows it
+again; the cross closes it.)
 
 Press **Save** when you're done.
 
@@ -212,7 +214,8 @@ background, as large as the window allows but not blown up beyond the file's own
 last photo a click on the right third: there is no photo to go to on that side.) There the
 arrows at the window's edges (on a computer), the arrow keys or a swipe go through the
 photos of its set, and the cross at the top right, a click beside the photo or the Esc key
-closes it again.
+closes it again. (On a phone a tap beside the photo does not close it: it hides the cross, and
+the next tap shows it again; the cross closes it.)
 
 ## Set a thumbnail
 

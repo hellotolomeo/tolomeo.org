@@ -3314,7 +3314,10 @@ try {
         // photo's right, a photo alone), it opens that photo in the full view and steps nothing. Tried with a mouse at 1366 × 710
         // and on a touch screen at 390 × 844 (a browser context each), on the first, a middle and the last photo of the set with the
         // most photos and on a project with one photo: in the middle of each third near the photo's top, its middle and its bottom,
-        // and, on the photos of the set, 2 to 3% of the photo's width either side of the two borders between the thirds. What a
+        // and, on the photos of the set, on the whole pixel nearest either side of each of the two borders between the thirds
+        // (until the review of 6 Dec 2026 2 to 3% of the photo's width either side, which a build with its borders at 35% and
+        // 65% passed). And once more, with fewer places, at the other layout for each pointer: with a mouse below 900px (800 ×
+        // 600, the chevrons under the photo) and on a touch screen from 900px (1024 × 768, the chevrons on the photo). What a
         // click did is read in the page once the click has been dispatched (a listener on the window counts them, and says whether
         // the set prevented it, which is how it keeps a step from the full view); every full view that is ever put in the page is
         // counted too, so one that a step opened late would show. A full view that opens is in the page as soon as its click has
@@ -3325,10 +3328,17 @@ try {
         {
             const ACROSS = [1 / 6, 1 / 2, 5 / 6];
             const DOWN = [0.04, 0.5, 0.96];
-            const BORDERS = [0.31, 0.36, 0.64, 0.69];
+            // The two borders, at one third and at two thirds of the photo's width, held to the pixel. A click's place reaches the
+            // page in whole pixels: a mouse click's is cut down to one and a tap's rounded to one (both measured in this
+            // Chromium, each at two window sizes), and a whole pixel arrives as it was sent. So on
+            // either side of each border the place is the whole pixel nearest to it that is at least NEAR[0]px from it (so that
+            // no answer hangs on a click that falls on the border itself), which is at most NEAR[1]px from it; the click must
+            // then say that very pixel. Each is a place [share of the width, share of the height, side of the border].
+            const NEAR = [0.25, 1.25];
             const sideOf = (share) => (share < 1 / 3 ? -1 : share > 2 / 3 ? 1 : 0);
             const nine = ACROSS.flatMap(x => DOWN.map(y => [x, y]));
-            const whole = [...nine, ...BORDERS.map(x => [x, 0.25])];
+            const beside = [1 / 3, 2 / 3].flatMap(x => [[x, 0.25, -1], [x, 0.25, 1]]);
+            const whole = [...nine, ...beside];
             const row = ACROSS.map(x => [x, 0.5]);
             // A page made ready: the set brought under the header, PhotoSwipe fetched (so a full view that opens is in the page as
             // soon as its click has been dispatched), the clicks and the full views counted from here on.
@@ -3341,7 +3351,7 @@ try {
                 await page.evaluate(async (n) => {
                     window.__clicks = [];
                     window.__views = 0;
-                    for (const type of ['click', 'auxclick']) window.addEventListener(type, (e) => window.__clicks.push({ type, prevented: e.defaultPrevented, detail: e.detail }));
+                    for (const type of ['click', 'auxclick']) window.addEventListener(type, (e) => window.__clicks.push({ type, prevented: e.defaultPrevented, detail: e.detail, x: e.clientX }));
                     new MutationObserver((list) => { for (const m of list) for (const node of m.addedNodes) if (node.nodeType === 1 && node.matches('.pswp')) window.__views++; }).observe(document.body, { childList: true });
                     document.querySelectorAll('project-slides')[n].querySelector('.frame').dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
                     await import('/lib/vendor/photoswipe.min.js');
@@ -3350,15 +3360,18 @@ try {
             };
             const read = (page) => page.evaluate(() => ({ clicks: window.__clicks.length, last: window.__clicks.at(-1) ?? null, at: [...document.querySelectorAll('project-slides')].map(s => s.state?.index ?? 0), open: document.querySelectorAll('.pswp').length, views: window.__views }));
             // The place of a share of the set's current photo, and what is there: the photo itself or a chevron's button on it.
-            const spotOf = (page, n, share, down) => page.evaluate(([n, share, down]) => {
+            // With a side (-1 before, 1 after), the share is a border between two thirds and the place the whole pixel nearest
+            // to it on that side that is at least NEAR[0]px from it; `from` is how far from the border that is.
+            const spotOf = (page, n, share, down, side = 0) => page.evaluate(([n, share, down, side, least]) => {
                 const set = document.querySelectorAll('project-slides')[n];
                 const f = (set.querySelector('.slide.current') ?? set).querySelector('.frame');
                 const r = f.getBoundingClientRect();
-                const x = r.left + r.width * share;
+                const at = r.left + r.width * share;
+                const x = side < 0 ? Math.floor(at - least) : side > 0 ? Math.ceil(at + least) : at;
                 const y = r.top + r.height * down;
                 const el = document.elementFromPoint(x, y);
-                return { x, y, on: el?.closest('.arrow') ? 'chevron' : el?.closest('.frame') === f ? 'photo' : `${el?.localName ?? 'nothing'}`, whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 };
-            }, [n, share, down]);
+                return { x, y, from: Math.abs(x - at), on: el?.closest('.arrow') ? 'chevron' : el?.closest('.frame') === f ? 'photo' : `${el?.localName ?? 'nothing'}`, whole: r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 };
+            }, [n, share, down, side, NEAR[0]]);
             // One click or tap, dispatched and counted; what the page is then.
             const press = async (page, touch, x, y, how = {}) => {
                 const before = await read(page);
@@ -3380,26 +3393,30 @@ try {
             // Every point of `points` on each photo of `indexes` in set `n` of the page at `address`: what is off, and how much was tried.
             const tryThirds = async (page, touch, address, n, indexes, points) => {
                 const off = [];
-                const tally = { points: 0, steps: 0, opens: 0, photo: 0, chevron: 0 };
+                const tally = { points: 0, steps: 0, opens: 0, photo: 0, chevron: 0, beside: 0 };
                 await ready(page, address, n);
                 const alts = await page.evaluate((n) => [...document.querySelectorAll('project-slides')[n].querySelectorAll('.frame img')].map(i => i.alt), n);
                 const count = alts.length;
                 for (const i of indexes) {
-                    for (const [share, down] of points) {
-                        const said = `photo ${i + 1} of ${count}, ${Math.round(share * 100)}% across and ${Math.round(down * 100)}% down`;
+                    for (const [share, down, side = 0] of points) {
+                        const said = `photo ${i + 1} of ${count}, ${side ? `the whole pixel ${side < 0 ? 'before' : 'after'} the border at ${share < 0.5 ? 'one third' : 'two thirds'} of its width,` : `${Math.round(share * 100)}% across and`} ${Math.round(down * 100)}% down`;
                         await shut(page);
                         await page.evaluate(([n, i]) => document.querySelectorAll('project-slides')[n].goTo?.(i), [n, i]);
-                        const spot = await spotOf(page, n, share, down);
+                        const spot = await spotOf(page, n, share, down, side);
                         if (!spot.whole || !['photo', 'chevron'].includes(spot.on)) { off.push(`${said}: ${spot.whole ? `${spot.on} is there, not the photo` : 'the photo is not whole in the window'}`); continue; }
                         // Near the photo's top and its bottom there is no chevron: there the photo itself must answer.
                         if (down !== 0.5 && spot.on !== 'photo') { off.push(`${said}: a chevron there`); continue; }
+                        if (side && !(Number.isInteger(spot.x) && spot.from >= NEAR[0] && spot.from <= NEAR[1])) { off.push(`${said}: the place, ${spot.x}px, is ${spot.from}px from the border`); continue; }
                         const { before, after, came } = await press(page, touch, spot.x, spot.y);
                         tally.points++;
                         tally[spot.on]++;
-                        const step = sideOf(share);
+                        if (side) tally.beside++;
+                        // Which third the place is in: by its share of the width, or, beside a border, by the side of it the pixel is on.
+                        const step = side ? (share < 0.5 ? Math.min(side, 0) : Math.max(side, 0)) : sideOf(share);
                         const to = i + step;
                         const others = after.at.every((v, k) => k === n || v === before.at[k]);
                         if (!came) off.push(`${said}: no click came of it`);
+                        else if (side && after.last.x !== spot.x) off.push(`${said}: the click sent to ${spot.x}px says ${after.last.x}px`);
                         else if (step && to >= 0 && to < count) {
                             tally.steps++;
                             if (after.at[n] !== to || !others || after.open !== 0 || after.views !== before.views || (spot.on === 'photo' && after.last.prevented !== true)) off.push(`${said}: the sets at ${after.at.join()} (set ${n + 1} should be on photo ${to + 1}, the others as they were: ${before.at.join()}), ${after.open} full view open, the click ${after.last.prevented ? 'kept from the full view' : 'left to the full view'}`);
@@ -3423,6 +3440,8 @@ try {
             const sum = (list) => list.reduce((a, b) => Object.fromEntries(Object.keys(a).map(k => [k, a[k] + b[k]])));
             const kinds = [['with a mouse at 1366 × 710', 'a click', false, { viewport: { width: 1366, height: 710 } }], ['on a touch screen at 390 × 844', 'a tap', true, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]];
             const made = [];
+            // With which pointers the made-up page was tried to its end: both, or its check has not run.
+            const madeWith = [];
             for (const [where, what, touch, options] of kinds) {
                 const context = await browser.newContext(options);
                 const p = await context.newPage();
@@ -3454,14 +3473,45 @@ try {
                         const lone = await tryThirds(p, touch, addressOf(madePage), alone, [0], row);
                         made.push(...later.off.map(o => `${where}, set ${b + 1}: ${o}`), ...lone.off.map(o => `${where}, set ${alone + 1}: ${o}`));
                         if (b < 1 || alone < 0 || later.tally.steps !== 4 || later.tally.opens !== 5 || lone.tally.opens !== 3 || lone.tally.steps !== 0) made.push(`${where}: ${told(later.tally)}; alone, ${told(lone.tally)}`);
+                        madeWith.push(where);
                     }
                 } catch (e) { off.push(`stopped: ${String(e.message).split('\n')[0]}`); }
                 await context.close();
-                const t = tallies.length ? sum(tallies) : { points: 0, steps: 0, opens: 0, photo: 0, chevron: 0 };
-                check(`3. ${where} ${what} on a photo's left third steps back and on its right third steps on, over the photo's whole height (near its top, its middle and its bottom, and either side of the two borders between the thirds), opening nothing; ${what} on its middle third, or on a side third that leads nowhere (the first photo's left, the last photo's right, a photo alone), opens that photo in the full view and steps nothing (${said}; ${told(t)})`,
-                    off.length === 0 && t.steps > 0 && t.opens > 0 && t.photo > t.chevron, off.slice(0, 4).join(' | '));
+                const t = tallies.length ? sum(tallies) : { points: 0, steps: 0, opens: 0, photo: 0, chevron: 0, beside: 0 };
+                check(`3. ${where} ${what} on a photo's left third steps back and on its right third steps on, over the photo's whole height (near its top, its middle and its bottom, and on the whole pixel nearest either side of each of the two borders between the thirds, within ${NEAR[1]}px of it), opening nothing; ${what} on its middle third, or on a side third that leads nowhere (the first photo's left, the last photo's right, a photo alone), opens that photo in the full view and steps nothing (${said}; ${told(t)}, ${t.beside} of them beside a border)`,
+                    off.length === 0 && t.steps > 0 && t.opens > 0 && t.photo > t.chevron && t.beside === 3 * beside.length, off.slice(0, 4).join(' | '));
             }
-            check(`3. the photo's thirds on the made-up page, with a mouse at 1366 × 710 and on a touch screen at 390 × 844: on the first, the middle and the last photo of a later set (set ${MADE_SETS.findIndex((c, k) => k > 0 && c > 2) + 1} of ${MADE_SETS.join(' + ')} photos) the left and right thirds step that set and no other and open nothing, the middle and a side that leads nowhere open that set's photo in the full view; on the set of one photo every third opens it`, made.length === 0, made.slice(0, 4).join(' | '));
+            check(`3. the photo's thirds on the made-up page, with a mouse at 1366 × 710 and on a touch screen at 390 × 844: on the first, the middle and the last photo of a later set (set ${MADE_SETS.findIndex((c, k) => k > 0 && c > 2) + 1} of ${MADE_SETS.join(' + ')} photos) the left and right thirds step that set and no other and open nothing, the middle and a side that leads nowhere open that set's photo in the full view; on the set of one photo every third opens it`, made.length === 0 && madeWith.length === kinds.length,
+                [...made.slice(0, 4), ...(madeWith.length === kinds.length ? [] : [`tried to its end ${madeWith.length ? `only ${madeWith.join(' and ')}` : 'with neither pointer'}, not with both`])].join(' | '));
+            // The rule is for every width, and the two above try each pointer at one: so once more at the other layout for each
+            // (the review of 6 Dec 2026). With a mouse below 900px, where the chevrons are under the photo and none is on it, and
+            // on a touch screen from 900px, where they are on the photo and always shown: on the first, a middle and the last
+            // photo of the set with the most photos, the middle of each third and the whole pixel either side of each border.
+            if (many && firstSet(many).length > 2) {
+                const others = [['with a mouse at 800 × 600', false, { viewport: { width: 800, height: 600 } }], ['on a touch screen at 1024 × 768', true, { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }]];
+                const count = firstSet(many).length;
+                const off = [];
+                const tallies = [];
+                for (const [where, touch, options] of others) {
+                    const context = await browser.newContext(options);
+                    const p = await context.newPage();
+                    try {
+                        const hover = await p.evaluate(() => matchMedia('(hover: hover)').matches);
+                        if (hover === touch) off.push(`${where}: this context ${hover ? 'can' : 'cannot'} hover`);
+                        const tried = await tryThirds(p, touch, addressOf(many), 0, [0, Math.floor(count / 2), count - 1], [...row, ...beside]);
+                        off.push(...tried.off.map(o => `${where}: ${o}`));
+                        tallies.push(tried.tally);
+                        // Where the chevrons are at this width: on the photo from 900px, under it below.
+                        const onPhoto = await p.evaluate(() => { const s = document.querySelector('project-slides .slide.current'); const f = s.querySelector('.frame').getBoundingClientRect(); return [...s.querySelectorAll('.arrow')].map(a => a.getBoundingClientRect()).every(r => r.top >= f.top - 0.5 && r.bottom <= f.bottom + 0.5); });
+                        if (onPhoto !== options.viewport.width >= WIDE) off.push(`${where}: the chevrons are ${onPhoto ? 'on' : 'not on'} the photo`);
+                    } catch (e) { off.push(`${where} stopped: ${String(e.message).split('\n')[0]}`); }
+                    await context.close();
+                }
+                const t = tallies.length ? sum(tallies) : { points: 0, steps: 0, opens: 0, photo: 0, chevron: 0, beside: 0 };
+                check(`3. the photo's thirds at the other layout for each pointer, with a mouse at 800 × 600 (below 900px, the chevrons under the photo) and on a touch screen at 1024 × 768 (from 900px, the chevrons on the photo): the left third steps back, the right third steps on, the middle, or a side third that leads nowhere, opens that photo in the full view and steps nothing, in the middle of each third and on the whole pixel nearest either side of each of the two borders between the thirds, within ${NEAR[1]}px of it (${many.data.slug}, photos 1, ${Math.floor(count / 2) + 1} and ${count} of ${count}; ${told(t)}, ${t.beside} of them beside a border)`,
+                    off.length === 0 && tallies.length === others.length && tallies.every(y => y.points === 3 * (row.length + beside.length) && y.steps > 0 && y.opens > 0 && y.beside === 3 * beside.length),
+                    others.flatMap(([where]) => off.filter(o => o.startsWith(where)).slice(0, 2)).join(' | '));
+            }
             // What is never a step: a click on a side third with ctrl, cmd, shift or alt held, or with the middle button (the
             // browser's own, and the full view opens for none of them either), and a click made without a pointer, as Enter or the
             // space bar makes one on a button (detail 0; made here by a script on the photo's right third). The keyboard still
@@ -4160,6 +4210,20 @@ try {
             if (v.index !== 1 || !lit(v.prev, 'prev', v) || !unlit(v.next, 'next', v) || v.cursor !== 'pointer' || v.prev.label !== 'Previous image') thirds.push(`a click in the right third, then the left third: ${JSON.stringify({ index: v.index, prev: v.prev, next: v.next, img: v.img, cursor: v.cursor })}`);
             v = await at(1 / 2);
             if (!unlit(v.prev, 'prev', v) || !unlit(v.next, 'next', v) || v.cursor !== 'default') thirds.push(`photo 2, middle: ${JSON.stringify({ prev: v.prev, next: v.next, cursor: v.cursor })}`);
+            // From 900px, the pointer on each arrow itself (photo 2 has both): it stays as at rest, in the ground colour, fully
+            // opaque with no edge, where it was. (Until the review of 6 Dec 2026 no pointer was ever put on an arrow, only on a
+            // third of the picture and on the close cross.) Read once the button is the one pointed at and nothing of it is on
+            // its way to another look.
+            if (wide) {
+                for (const n of ['prev', 'next']) {
+                    const b = v[n];
+                    if (!b) { thirds.push(`photo 2 has no ${n === 'prev' ? 'left' : 'right'} arrow to point at`); continue; }
+                    await p.mouse.move((b.left + b.right) / 2, b.middle);
+                    const on = await p.waitForFunction((n) => { const el = document.querySelector(`.pswp__button--arrow--${n}`); return Boolean(el) && el.matches(':hover') && !document.getAnimations().some(a => el.contains(a.effect?.target)); }, n, { timeout: 3000, polling: 'raf' }).then(() => true, () => false);
+                    const w = await state();
+                    if (!on || !lit(w[n], n, w)) thirds.push(`photo 2, the pointer on the ${n === 'prev' ? 'left' : 'right'} arrow${on ? '' : ', which it did not come to rest on'}: ${JSON.stringify(w[n])}`);
+                }
+            }
             v = await at(1 / 6);
             await p.mouse.down(); await p.mouse.up();
             v = await settle();
@@ -4235,6 +4299,89 @@ try {
                 ? `3. the full view's arrows from 900px and its thirds: both arrows that have a photo to step to show with the controls, 44px buttons at the window's left and right edges in the middle of its height, at least 12px beside the picture, in the page's ground colour like the close cross, fully opaque with no edge, at rest, pointed at and with a third pointed at; the picture's left and right thirds step back and on and give the pointer; the middle (and a side with nothing to step to, and a picture alone) the plain arrow, and a click or a double click there changes nothing (no zoom, no gallery--larger, nothing under the picture); no click on the picture closes the view; an arrow with keyboard focus is the ground colour too, and the close cross pointed at (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`
                 : `3. the full view's thirds below 900px where the device can hover: the left and right thirds of the picture step back and on, each showing its chevron on that edge of the picture, in the middle of its height, in the ground colour with the soft edge, and the pointer; the middle (and a side with nothing to step to, and a picture alone) no chevron and the plain arrow, and a click or a double click there changes nothing (no zoom, no gallery--larger, nothing under the picture); no click on the picture closes the view; a chevron with keyboard focus shows; the close cross in the ground colour with no edge, at rest and pointed at (${many.data.slug}, ${count} photos${single ? `; ${single.data.slug} alone` : ''}; ${W} × ${H})`,
                 thirds.length === 0, thirds.join(' | '));
+        }
+        // What stands in for a picture that has not come (the review of 6 Dec 2026, of the dark view of that day). On a step to a
+        // photo whose file has not loaded PhotoSwipe puts a box in the picture's place until it has (only the photo the view
+        // was opened on has the page's own file there instead), and viewRest() waits for that box to be gone before anything is
+        // read: a light slab on the dark ground would have passed every other check. So here every image file is held back
+        // from the moment before the view is asked for, and a step is made from the first photo to the second: the box is in
+        // the slide shown, where the picture that has not come is and as large, whole in the window, its background #222
+        // (--pswp-placeholder-bg), and every pixel of it in the window is that colour. The
+        // view's other values for a file on its way or lost are held as the view computes them, each painted as a colour: its
+        // two preloader colours (the page's ground colour at 0.3, and the ground colour; no rule of the vendored stylesheet
+        // draws with either, PhotoSwipe 5.4.4's preloader takes its icon colours, so there is nothing drawn to read them
+        // from) and its error text's; then the held files are refused, and the error text is read as drawn (PhotoSwipe's own
+        // words, which this check does not hold) in the page's ground colour.
+        if (many && firstSet(many).length > 1) {
+            const STAND = 'rgb(34, 34, 34)';
+            const off = [];
+            let said = '';
+            const ctx = await browser.newContext({ viewport: { width: 1366, height: 710 } });
+            const p = await ctx.newPage();
+            let decide = () => {};
+            try {
+                await p.goto(`${base}/projects/${many.data.slug}/`);
+                await slidesReady(p);
+                await p.waitForFunction(() => { const i = document.querySelector('project-slides:first-of-type .slide.current img'); return i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 });
+                // No image file arrives from here on: each request waits to be told, and is then let through or refused.
+                const fate = new Promise((done) => { decide = done; });
+                await p.route(/\/images\//, async (route) => { const refused = (await fate) === 'refused'; await (refused ? route.abort() : route.continue()).catch(() => {}); });
+                await p.click(`${top} .current .frame`);
+                // The view has faded in (PhotoSwipe ends its opening by taking the transition off its root, and takes keys from then).
+                const opened = await p.waitForFunction(() => { const r = document.querySelector('.pswp'); return Boolean(r) && getComputedStyle(r).opacity === '1' && r.style.transition === 'none'; }, null, { timeout: 5000, polling: 'raf' }).then(() => true, () => false);
+                await p.keyboard.press('ArrowRight');
+                // The box of the slide now shown, where it was for the last 6 frames (the step is an animation).
+                await p.evaluate(() => { window.__boxRest = 0; window.__boxWas = null; });
+                const still = await p.waitForFunction(() => {
+                    const item = [...document.querySelectorAll('.pswp--open .pswp__item[aria-hidden="false"]')].find(i => i.querySelector('div.pswp__img--placeholder')) ?? null;
+                    const now = item ? JSON.stringify(item.querySelector('div.pswp__img--placeholder').getBoundingClientRect()) : null;
+                    window.__boxRest = now && now === window.__boxWas ? window.__boxRest + 1 : 0;
+                    window.__boxWas = now;
+                    return window.__boxRest >= 6;
+                }, null, { timeout: 8000, polling: 'raf' }).then(() => true, () => false);
+                const b = await p.evaluate(() => {
+                    const root = document.querySelector('.pswp');
+                    const item = root ? [...root.querySelectorAll('.pswp__item[aria-hidden="false"]')].find(i => i.querySelector('div.pswp__img--placeholder')) ?? null : null;
+                    const box = item?.querySelector('div.pswp__img--placeholder') ?? null;
+                    const img = item ? [...item.querySelectorAll('img.pswp__img')].find(i => !i.classList.contains('pswp__img--placeholder')) ?? null : null;
+                    // A value of the view's, painted: what colour the browser makes of it.
+                    const paint = (name) => { const i = document.createElement('i'); i.style.color = root ? getComputedStyle(root).getPropertyValue(name) : ''; document.body.append(i); const c = i.style.color ? getComputedStyle(i).color : ''; i.remove(); return c; };
+                    return {
+                        box: box ? box.getBoundingClientRect().toJSON() : null,
+                        ground: box ? getComputedStyle(box).backgroundColor : '',
+                        img: img ? { ...img.getBoundingClientRect().toJSON(), come: img.complete && img.naturalWidth > 0 } : null,
+                        preloader: [paint('--pswp-preloader-color'), paint('--pswp-preloader-color-secondary')],
+                        error: paint('--pswp-error-text-color'),
+                        vw: document.documentElement.clientWidth,
+                        vh: innerHeight,
+                    };
+                });
+                if (!opened || !still) off.push(`the view ${opened ? 'opened' : 'did not open'}${still ? '' : ', and no box came to rest in the slide shown after the step'}`);
+                const near = (x, y) => Math.abs(x - y) <= 1;
+                // Nothing to read: no box, no picture on its way beside it (or one that has come), or a box not whole in the window.
+                if (!b.box || !b.img || b.img.come || b.box.width < 100 || b.box.height < 100 || b.box.top < 0 || b.box.left < 0 || b.box.bottom > b.vh || b.box.right > b.vw) off.push(`no box whole in the window beside a picture that has not come: ${JSON.stringify({ box: b.box, picture: b.img })} in ${b.vw} × ${b.vh}`);
+                else if (!['left', 'top', 'width', 'height'].every(k => near(b.box[k], b.img[k]))) off.push(`the box is not where the picture that has not come is, or not as large: ${JSON.stringify({ box: b.box, picture: b.img })}`);
+                else {
+                    // Its pixels: the whole box but its outermost pixel on each side.
+                    const clip = { x: Math.ceil(b.box.left) + 1, y: Math.ceil(b.box.top) + 1, width: Math.floor(b.box.width) - 3, height: Math.floor(b.box.height) - 3 };
+                    const colours = await coloursOf(p, clip);
+                    const odd = colours.filter(([r, g, bl]) => `rgb(${r}, ${g}, ${bl})` !== STAND);
+                    if (odd.length || colours.length !== 1) off.push(`${odd.reduce((sum, c) => sum + c[3], 0)} of the box's ${clip.width * clip.height} pixels are not ${STAND}: ${odd.slice(0, 3).map(c => `rgb(${c.slice(0, 3).join(', ')})`).join(', ')}`);
+                    said = `, its box ${Math.round(b.box.width)} × ${Math.round(b.box.height)}px`;
+                }
+                if (b.ground !== STAND) off.push(`the box's background is ${b.ground || 'none'}`);
+                if (b.preloader[0] !== 'rgba(242, 242, 242, 0.3)' || b.preloader[1] !== VIEW.ink) off.push(`the preloader's colours compute to ${b.preloader.map(c => c || 'nothing').join(' and ')}`);
+                if (b.error !== VIEW.ink) off.push(`the error text's colour computes to ${b.error || 'nothing'}`);
+                // The held files refused: the error text in the slide shown, as drawn.
+                decide('refused');
+                await p.waitForFunction(() => Boolean(document.querySelector('.pswp__item[aria-hidden="false"] .pswp__error-msg')?.getClientRects().length), null, { timeout: 5000 }).catch(() => {});
+                const lost = await p.evaluate(() => { const e = document.querySelector('.pswp__item[aria-hidden="false"] .pswp__error-msg'); return e && e.getClientRects().length ? { text: e.innerText.trim(), color: getComputedStyle(e).color } : null; });
+                if (!lost || !lost.text || lost.color !== VIEW.ink) off.push(`the error text once the files are refused: ${JSON.stringify(lost)}`);
+            } catch (e) { off.push(`stopped: ${String(e.message).split('\n')[0]}`); }
+            decide('refused');
+            await ctx.close();
+            check(`3. the full view while a picture has not come: with every image file held back, a step to the next photo puts a box in the picture's place, as large as the picture, its background #222 (${STAND}) and every pixel of it that colour; the view's two preloader colours compute to the page's ground colour at 0.3 and to the ground colour, its error text's to the ground colour, and once the files are refused the error text is drawn in it (${many.data.slug}, photo 2 of ${firstSet(many).length}${said}; 1366 × 710)`,
+                off.length === 0, off.join(' | '));
         }
         // The middle does nothing at one and at two device pixels to the px (3 Dec 2026, the owner: "sometimes, not always, clicking in
         // the middle of a lightbox image zooms / fullscreens it. can we turn that off?"; from 2 Dec a click there showed a file with more
