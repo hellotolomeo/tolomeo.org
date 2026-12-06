@@ -219,18 +219,8 @@ project-slides:not(:defined) .slide:not(:first-child) {
     content: none;
   }
 
-  project-slides .arrow svg {
-    color: var(--ground);
-    opacity: 0.8;
-    filter: drop-shadow(0 0 1px var(--text));
-  }
-
   project-slides .arrow path {
     stroke-width: 2;
-  }
-
-  project-slides .arrow:is(:hover, :focus-visible) svg {
-    opacity: 1;
   }
 
   project-slides .dots {
