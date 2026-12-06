@@ -220,7 +220,7 @@ project-slides:not(:defined) .slide:not(:first-child) {
   }
 
   project-slides .arrow svg {
-    filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+    filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.6));
   }
 
   project-slides .arrow path {
