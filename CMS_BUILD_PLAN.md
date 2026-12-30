@@ -1,275 +1,368 @@
-# CMS build plan: a hosted editor with preview
+# CMS build plan: a database-backed admin that publishes a static site
 
-Written 6 Dec 2026, from the owner's questions of 4 to 6 Dec 2026. **A plan, not yet approved to
-build.** Nothing here is built, and nothing in `CLAUDE.md` changes until a step is built and the
-owner has seen it. Where a line says "proposed", the owner has not decided it.
+Second version, 30 Dec 2026. It replaces the plan of 6 Dec 2026 (an editor of files, with a
+private repository for content), which the owner dropped on 30 Dec; that text is in this file's
+history. **A plan, not yet approved to build.** Nothing here is built, and nothing in `CLAUDE.md`
+changes until a step is built and the owner has seen it. Where a line says "proposed", the owner
+has not decided it.
 
 Two people are named: **Tolomeo**, who edits the site's content, and **the owner**, who decides on
 the build (as in `CLAUDE.md`). Figures were measured on 4 to 6 Dec 2026 in one cloud container
-("Measurements" at the end); what could not be checked is under "Not verified".
+("Measurements"); what could not be checked is under "Not verified".
 
 ## The plan in one screen
 
 ```
-admin.tolomeo.org            private repository         public repository          tolomeo.org
-the editor, on a host   -->  content/ and images/  -->  code, the Action      -->  GitHub Pages
-forms + the real site        branch draft: unpublished  checks out the content     static, as now
-beside them (preview)        branch main: published     at build time, deploys
+admin.tolomeo.org  (one host)                storage bucket           static host, a CDN
+  the admin: forms, built with Zeldman  -->  every photo         
+  Postgres: all content, unpublished too     each published pack  
+  preview: the real site, drawn from         nightly database dumps
+           what is in the database
+  Publish: export, build, upload  -------------------------------->  tolomeo.org
 ```
 
-- Tolomeo edits in a browser at `admin.tolomeo.org`: forms on the left, the real site beside
-  them. Every change is saved at once and shows in the preview. Nothing is live.
-- **Publish** makes it live: the content goes to the private repository's `main`, which starts
-  the public repository's build and deploy, the same one as today.
-- The site itself does not change: static, pre-rendered, on GitHub Pages, checked by
-  `npm run verify`.
-- The editor is a **file editor**: it changes the same Markdown files the site is built from.
-  No database.
+- Tolomeo works at `admin.tolomeo.org`: forms on the left, the real site beside them. Adding,
+  editing and reordering are saved to the database at once and show in the preview. Nothing is
+  live.
+- **Publish** exports the content, builds the same static site as today on the admin's host and
+  uploads it to a static host. No GitHub Action runs, and nothing is committed.
+- The public site stays what it is: static, pre-rendered, complete before JavaScript. Only where
+  it is hosted changes.
+- GitHub keeps the code and runs the checks. It no longer holds content or photos, and no longer
+  hosts the site.
 
-## Why
+## Why, and what changed from the first plan
 
-How content gets in today, and what is wrong with it:
+What is wrong today has not changed: no preview (a save in Pages CMS is live), everything public
+(drafts, old versions, and the text and photos of the two unpublished projects), photos in git for
+good (71.2 MB of the history's 80.6 MB), and a generic editing screen in which a project's place
+is a number typed by hand.
 
-- Tolomeo edits in Pages CMS, which commits Markdown and photos straight to `main` of the public
-  repository. Every commit runs the Action (convert and shrink new photos, commit them back, build,
-  deploy): 1 to 2 minutes, one run per photo upload.
-- **No preview.** A save is live. A mistake typed in the CMS goes live unchecked (`CLAUDE.md`,
-  "Commands").
-- **Everything is public.** The repository is public, and on a free account Pages requires that.
-  Every draft and every old version can be read there, and so can the text and photos of the two
-  unpublished projects; their photos are also uploaded with the site (`CLAUDE.md`, "With the
-  owner").
-- **Photos are in git for good.** 71.2 MB of the history's 80.6 MB are photos: the 165 current
-  ones (57 MB) and 57 older versions. A camera original is committed before CI shrinks it, so it
-  stays in the history.
-- **The editing screen is generic.** A project's place in the list is a number typed by hand
-  (`2.1` under project 2), a photo's set is a number, and "File has changed since you last loaded
-  it" appears when CI has converted a photo in the meantime.
+The first plan answered that with files in a second, private repository. The owner, 30 Dec:
+"we're still putting images in repos. that feels wrong." and "my inclination would be database
+backed, content managed separate from code." Two things made that the better plan and not only a
+preference:
 
-Not a problem: the text (248 KB in 34 files), the static site, the build (2 s for all 34 pages
-once the photos are processed; a cold build is 31 s, nearly all of it photo resizing).
+- No feature of GitHub rewards keeping photos in a repository. The second repository was a
+  workaround for one rule (free GitHub Pages needs a public repository).
+- The admin needs a host in either plan, so a database adds no machine. Once the photos leave
+  git, a content repository would hold 248 KB of text, which does not earn a second repository,
+  a deploy key and a draft branch.
+
+Content in a database with a static site published from it is one of the two usual shapes for a
+site like this (a "headless CMS" in front of a static site generator); the other is content as
+files in git, which is what the site has now.
 
 ## Decisions so far
 
 | Date | Decision | The owner's words |
 | --- | --- | --- |
-| 4 Dec | The goal is an admin for Tolomeo with preview before publishing. | "building some kind of admin panel for tolomeo to manage projects/descriptions/images/captions/orders/etc … ideally having preview ability before publishing" |
+| 4 Dec | An admin for Tolomeo, with preview before publishing. | "building some kind of admin panel for tolomeo to manage projects/descriptions/images/captions/orders/etc … ideally having preview ability before publishing" |
 | 4 Dec | Save and publish are separate things. | "Separate "save" from "publish". the point is we want preview before it goes live" |
-| 4 Dec | The editor's screen is built with Zeldman. | "ideally using zeldman / not another thing like lit or whatever" |
+| 4 Dec | The admin's screen is built with Zeldman. | "ideally using zeldman / not another thing like lit or whatever" |
 | 4 Dec | No spreadsheet as the source of content. | "that honestly seems like another management hassle" |
-| 4 Dec | The starting point is the content editor the owner built for flora. | "i already built a static markdown editor / previewer … maybe something like that could be useful here" |
-| 6 Dec | A file editor, not a database. | "we're saying the editor will still be a static file editor with preview / publish" |
-| 6 Dec | The shape: a hosted editor, a public repository for code and Pages, a private one for content. | "admin.tolomeo.org = hosted editor -> tolomeo.org publish with a public repo for code/pages and a private repo for content that the public repo somehow ingests" |
-| 6 Dec | The public repository's history may be rewritten to drop the photos. | "we can rewrite history so the code checkout isn't unnecessarily large" |
+| 4 Dec | The owner's content editor for flora is the model for the screen. | "i already built a static markdown editor / previewer … maybe something like that could be useful here" |
+| 30 Dec | No second repository; probably no GitHub Pages. | "i want to scrap the two repos plan and probably github pages" |
+| 30 Dec | A database, a static site published from it, files on a CDN. | "database-backed with publish-to-static, files hosted on CDN somewhere" |
+| 30 Dec | Zeldman and Postgres. | "can keep it mostly zeldman and postgres." |
+| 30 Dec | Preview covers adding, editing and reordering. | "we'll need preview when we're adding/editing/reordering content" |
 
-The host for a first try is exe.dev (the owner, 4 Dec: "one idea is we could host the editor on
-exe.dev and stick with github pages"). It is only the host: the editor is a Node process on two
-checkouts and can move without anything else changing.
+Superseded: "a static file editor" and the two repositories (both 6 Dec). Still standing from
+6 Dec: the public repository's history may be rewritten so that a checkout is small ("we can
+rewrite history so the code checkout isn't unnecessarily large").
 
 ## What stays as it is
 
-- The public site: static, on GitHub Pages, every page complete HTML before JavaScript.
-- The build (`node build.js`), the data layer (`server/content.js`), the templates, the "Design"
-  section of `CLAUDE.md`, and `npm run verify`.
-- The content's format: Markdown with YAML front matter, the same field names in the content, the
-  templates and `.pages.yml`.
-- The two photo steps, as steps. **Shrink** (once per upload: HEIC and TIFF to JPEG, anything over
-  2000px on its long edge down to 2000px) and **sizes** (at build: up to three widths, 600, 1200
-  and 2000, each as JPEG and WebP, in `dist/` only). Neither is about a GitHub limit, which is
-  100 MB a file. Only where the shrink runs changes (below).
-- Pages CMS, as the fallback editor (below).
+- The public site, to the pixel: the templates, the components, the "Design" section of
+  `CLAUDE.md`, every page complete HTML before JavaScript.
+- The build (`node build.js`), the data layer (`server/content.js`), the image step
+  (`server/images.js`) and `npm run verify`. See "The content pack": they keep reading what they
+  read today.
+- The fields. A project, a photo and a page of text have the fields they have now, with the same
+  names and the same meaning (Markdown where it is Markdown today, plain text where it is plain).
+- The two photo steps: **shrink** once at upload (HEIC and TIFF to JPEG, the long edge to 2000px
+  at most) and **sizes** at build (up to three widths, as JPEG and WebP).
+- The code's home: this repository, public, with its checks on branches.
 
 ## The pieces
 
-### Two repositories
+### The database
 
-- **Public** (`hellotolomeo/tolomeo.org`, as now): code, templates, checks, the Action, Pages.
-  `content/` and `images/` leave it and are ignored there.
-- **Private** (name to be chosen, in the same account): `content/` and `images/` with their
-  history, `.pages.yml` (Pages CMS reads it from the repository it edits), and one small workflow.
-  Branch `main` is what is published; branch `draft` holds what Tolomeo has saved and not yet
-  published.
+Postgres holds everything Tolomeo can edit, published or not. Proposed tables:
 
-### How the public repository takes the content in
+| Table | Holds |
+| --- | --- |
+| `projects` | A project's fields; `position` and `parent_id` for its place in the list; `published` (the hidden switch); its thumbnail. |
+| `photos` | One row per photo: its file in the bucket, width and height, description, caption, set, position. A project's photos and the pictures of the pages of text. |
+| `links` | A project's links to more photos: label, address, position. |
+| `pages` | The home page's intro and description; About and Collaborations (text, picture, caption, footnote). |
+| `tags` | The closed list of types (the 28 of today's `.pages.yml`). |
+| `snapshots` | One row per Publish: the whole content at that moment, who, when, and the code commit the site was built with. |
 
-- Before `npm run build`, the public Action does a second checkout, of the private repository's
-  `main`, so that `content/` and `images/` are where the build already looks
-  (`server/content.js`, `loadContent()`; `server/images.js` walks `images/`). It reads with a
-  read-only deploy key kept as a secret. No submodule: that would put a pointer commit in the
-  code repository on every publish.
-- A push to the private `main` runs the private repository's workflow, which does what today's
-  first steps do (shrink any photo that needs it and commit it back, for uploads that came through
-  Pages CMS) and then starts the public deploy, which already accepts manual starts
-  (`workflow_dispatch` in `.github/workflows/deploy.yml`). So anything that pushes content
-  publishes: the editor, or Pages CMS.
-- Branch builds of the public repository check the content out the same way, so
-  `npm run verify` runs on the live content as it does today. Code sessions need read access to
-  the private repository for the build, the checks and the owner's preview page.
-- **The build must stop shipping what is not published**, or the private repository hides
-  nothing: today `server/images.js` processes every folder under `images/`, and
-  `dist/images/manifest.json`, which is uploaded, lists every photo. The image step takes only
-  the pictures of published projects and pages. This is on the owner's list in `CLAUDE.md`
-  ("Photos of unpublished projects"), so it needs the owner's yes; the build's log, which is
-  public, must not name unpublished projects either.
+- Order is a `position` per level and a `parent_id`, changed in one transaction when a project is
+  moved. Nobody types `2.1`.
+- The schema is plain SQL files applied in order at start. No ORM.
+- The database is reached through one address (`DATABASE_URL`), so it can move from the admin's
+  host to a managed Postgres without a change in the code.
 
-### The editor
+### The content pack: what the build reads
 
-A page at `/_editor` of the site's own dev server (`server.js`), which already renders every page
-per request from the same templates and data layer as the build. The forms change the content
-files; the frame beside them is the site, loaded again after each save.
+The build never talks to the database. It reads a **pack**: an export of the content as the tree
+it reads today, `content/site/*.md`, `content/projects/<slug>.md` and `images/…`, written by the
+admin's export and committed nowhere (both folders become git-ignored).
 
-- Code in `editor/` at the root of the public repository. `build.js` copies only `components/`,
-  `client/`, `lib/`, `fonts/` and `public/`, so nothing of it reaches `dist/`; a check in
-  `npm run verify` holds that. The server loads it only when a flag is set (proposed:
-  `CONTENT_EDITOR=1`, as in flora), and `/_editor` is a 404 otherwise.
-- `CLAUDE.md`'s rule about words ("no text may appear on the site … that neither the owner's
-  content nor the approved design gives") is about the site. The editor's labels are its own and
-  never on the site. The rule's other half binds the editor fully: it **never writes anything the
-  person did not type**: no default values, no made-up descriptions, an empty field stays empty.
+Why this format: `loadContent()` turns each Markdown file into a record and everything after
+that works on records; `processImages()` walks `images/`; and `scripts/verify.js` (8,592 lines)
+reads `content/` and `images/` directly to know what the site should contain. With the pack in
+that shape, none of the three changes, and the 500-odd checks keep their meaning. The one change
+is that `build.js` and `server.js` take the content's folder as a setting. One JSON file in place
+of the tree would be tidier and can come later without anyone noticing; it is not worth rewriting
+the checks for.
 
-### Drafts, preview and publish
+There are two packs:
 
-Two different things must not be confused:
+- **The working pack**, on the admin's host: everything in the database, hidden projects
+  included, rewritten after each save (the file that changed). The preview is drawn from it.
+- **The published pack**: what a Publish exported. Only published projects and the pages, and
+  only their photos, so nothing unpublished reaches the build. Kept in the bucket; the newest is
+  what the site shows.
 
-- **Unpublished changes**: what was saved in the editor since the last Publish. In git: the
-  `draft` branch ahead of `main`. The preview shows them; the site does not.
-- **A hidden project**: the existing switch (`published: false`): not on the site even after a
-  Publish. The editor's preview shows hidden projects too, marked as hidden, so a new project can
-  be built up and looked at before its switch is turned on. (The data layer gets an option for
-  that, used by the editor alone.)
+The export writes `order` and `parent` from the positions, so `order()` in `server/content.js`
+stays the one rule for what is a sub-project.
+
+### The admin and its preview
+
+The admin is served by the site's own server on the admin's host: the forms at `/_admin`, and at
+every other address the site itself, drawn per request from the working pack by the same
+templates and data layer as the build (0.13 to 0.18 s a page, measured). The preview is a frame
+of that site beside the forms.
+
+- **Editing**: a field is saved 300 ms after the last keystroke, and the frame loads its page
+  again with its scroll kept. No Save button.
+- **Adding**: a new project starts hidden. The preview shows hidden projects as they would look
+  if published, so a project can be built up and looked at before its switch is turned on. A
+  second view shows exactly what Publish would publish, without them (proposed).
+- **Reordering**: moving a project up, down, under another or out again shows at once in the
+  frame's Index, and `previous` / `next` on the project pages follow. The same for a project's
+  photos and their sets.
+- The frame can be set to a phone's width and a desktop's (proposed): the site has two layouts
+  on each kind of page.
+- The draft site is also open at the host's address in an ordinary tab, behind the login, so it
+  can be checked on a real phone.
+- Nothing is added inside the previewed pages: no "draft" label, no marker. What is hidden is
+  marked in the admin's own list.
+
+The admin's code is in `admin/` at the root of this repository. `build.js` copies only
+`components/`, `client/`, `lib/`, `fonts/` and `public/`, so nothing of it reaches `dist/`; a
+check in `npm run verify` holds that. `/_admin` is a 404 unless the server is started as the
+admin.
+
+### Drafts, hidden projects and Publish
+
+Two things that must not be confused:
+
+- **Unpublished changes**: everything saved since the last Publish. The preview shows them, the
+  site does not.
+- **A hidden project** (`published` off): not on the site even after a Publish.
 
 The buttons:
 
-- **Save** does not exist as a button: a field is saved 300 ms after the last keystroke, as in
-  the flora editor, and the preview follows. Saved work is committed to `draft` and pushed, so the
-  host can be lost without losing work (proposed: after each pause of a minute, and before every
-  Publish).
-- **Publish** takes `main` of the private repository, merges `draft` into it and pushes. If
-  `main` changed in the meantime in a way that does not merge (a save in Pages CMS, a code
-  session's change to the same lines), nothing is published and the screen says so in plain
-  words. Everything in the draft is published together (proposed; publishing one project and not
-  another is not in the first version, because a reordering touches several files).
-- **Discard** puts the files back to what is published, after a confirmation.
-- **Changes** shows what Publish would publish, in plain words (which projects, which fields,
-  which photos), with the diff behind a fold.
+- **Publish**: records a snapshot, exports the published pack, builds, checks that every address
+  a page points at exists (the part of `npm run verify` that needs no browser, seconds), and
+  uploads. A build or a check that fails publishes nothing and says why in plain words: a link
+  typed to a page that does not exist no longer goes live. Everything saved is published together
+  (proposed; one project at a time is not in the first version, because a reordering touches
+  several projects).
+- **Changes**: what Publish would publish, in plain words (which projects, which fields, which
+  photos), with the text differences behind a fold.
+- **Discard**: back to the last snapshot, after a confirmation that lists what would be lost.
+- **History**: the snapshots, newest first. An older one can be brought back as unpublished
+  changes, looked at in the preview, and published.
 
 ### Photos
 
-- Upload in the editor: several at once, into `images/projects/<slug>/`, under a safe file name,
-  never over an existing file.
-- The **shrink** step runs on the host at upload, before anything is committed, so only the web
-  copy ever enters git. `sharp` is already a dependency; HEIC needs `heif-convert` on the host, as
-  CI has it today.
-- The **sizes** step is unchanged: the dev server makes them for the preview, the build for the
-  site.
-- Photos stay in git (the private repository) for now. If that grows too large: the files in a
-  bucket and a small manifest (sizes and file names) in git. Later, and only if needed.
+- Upload in the admin, several at once. The shrink step runs on the host before anything is
+  stored, so only the web copy is ever kept. HEIC needs `heif-convert` on the host, as CI has it
+  today.
+- The file goes to the **bucket** under a key that is never reused (a photo is replaced by a new
+  key, never overwritten), and to the host's disk as a cache. The bucket is private.
+- The sizes step is unchanged, at build. Its output is in `dist/` under content-hashed names and
+  is uploaded with the site, so **the photos a visitor loads come from the static host, on the
+  site's own address**, as today. No address in the markup changes, and the checks of which file
+  a browser takes still read `dist/`.
+- Serving photos from an address of their own (`media.…`), sized at upload, would make a publish
+  smaller and lift the static host's file limit. Not now: it changes every picture's address and
+  the checks with them. The limit is far off (below).
 
-### The host and the address
+### The static site's host
 
-- A VM with both checkouts, Node, `heif-convert`, and the dev server running with the editor on.
-- `admin.tolomeo.org` is a CNAME record to the VM; the host's proxy gives it a certificate and
-  asks for a login. The VM stays private and is shared with Tolomeo by name.
-- **The host holds one key: write access to the private content repository.** It cannot change
-  the site's code. The token that starts the public deploy is a secret of the private
-  repository's workflow, not on the host.
-- The host follows the code: it pulls the public repository's `main` when it starts and before
-  every Publish, and runs `npm ci` when the lockfile changed, so the preview is drawn by the
-  templates the build will use.
-- The editor has no login of its own in the first version (the flora editor has none by design).
-  Its own check stays: a write is taken only from the editor's own page (`Origin` equal to
-  `Host`, and a JSON content type), so another website cannot write through Tolomeo's browser.
+GitHub Pages can only be filled by a commit or by a GitHub Action, so a host that builds the
+site itself cannot upload to it. The site moves to a static host that takes a folder from a
+command line.
 
-### Pages CMS as the fallback
+Proposed: **Cloudflare**, for the site (Workers static assets, which Cloudflare now recommends
+over Pages for new projects) and for the bucket (R2), in one account.
 
-Pages CMS keeps working, on the private repository, on the same files. If the host or the editor
-is down, Tolomeo edits there as today (without preview) and a save publishes. This is why the
-content stays in files with the field names of `.pages.yml`: the day the editor breaks, nothing
-has to be migrated back.
+- Free at this size by its published limits: 20,000 files a site and 25 MiB a file (the build is
+  about 900 files and 99 MB; at today's five files a photo that is room for about 3,800 photos);
+  10 GB of storage with no charge for downloads (the photos are 57 MB).
+- **It needs the domain's DNS at Cloudflare** for `tolomeo.org` itself. Whoever holds the domain
+  moves its name servers, and every existing record, mail included, has to be carried over.
+- The host must answer as GitHub Pages does where the site depends on it: `404.html` for an
+  unknown address, `/projects/<slug>/` with its slash, and the cache lifetimes the site was
+  measured with (`CLAUDE.md`, "Fetched ahead": files reusable for ten minutes without asking;
+  the hashed picture files can be kept far longer). Settled on a test address before the domain
+  moves.
+- `public/CNAME` is GitHub Pages' file and goes at the cutover.
 
-## The editor in detail
+Any static host with an upload command would do (Netlify, Bunny, a bucket behind a CDN). A way
+to stay on GitHub Pages exists too: a thin Action that fetches a finished `dist/` from the bucket
+and deploys it. It keeps the DNS where it is and costs a minute a publish.
+
+### How a code change goes live
+
+One machine builds the site: the admin's host. It follows this repository's `main` (proposed: it
+looks every few minutes, since a private host cannot be called from outside). When `main` has
+moved it pulls, installs if the lockfile changed, restarts the admin, rebuilds from the newest
+published pack and uploads. A build that fails uploads nothing and the last upload stays.
+
+Before every Publish the host checks that it is on `main` as it is on GitHub, so the preview and
+the published site are drawn by the same templates. Each snapshot records the commit it was
+built with.
+
+Alternative, if the owner would rather the host held no key to the static host: GitHub's Action
+builds and uploads, started by a push to `main` and by Publish. A publish then takes one to two
+minutes.
+
+### Checks, sessions and a local machine
+
+Anything that builds the site away from the host first fetches the newest published pack:
+`npm run content` (new) fills `content/` and `images/` from the bucket, with a read-only key.
+Then `npm run build`, `npm run dev` and `npm run verify` work as today. This is what CI does on a
+branch, and what a code session does before it builds.
+
+### Backups
+
+- Every Publish: a snapshot row, and the published pack in the bucket.
+- Every night: a dump of the database to the bucket, the last 30 kept (proposed).
+- Photos are in the bucket from the moment they are uploaded.
+
+So the host is replaceable: this repository, last night's dump and the bucket rebuild it. That
+is rehearsed once before Tolomeo relies on it (build order, step 5).
+
+### The admin's host
+
+A machine with Node, Postgres, `heif-convert`, git and the static host's upload tool.
+
+- Proposed for a first try: **a VM at exe.dev**, with Postgres on the same VM. Its proxy gives
+  `admin.tolomeo.org` a certificate and a login, and the VM is shared with Tolomeo by e-mail
+  address; it is never made public.
+- The admin has no login of its own while it sits behind such a proxy. A login of its own is
+  built before it ever runs anywhere without one.
+- Its own check stays in every case: a write is taken only from the admin's own page (`Origin`
+  equal to `Host`, and a JSON content type), so another website cannot write through Tolomeo's
+  browser.
+- Keys on the host: the database's, the bucket's (read and write) and the static host's (upload
+  to this one site). None of them can change this repository.
+- Moving later (a small paid server, or a platform with a managed Postgres) changes settings,
+  not code.
+
+## The admin in detail
 
 ### What carries over from the flora editor
 
-From branch `eswedberg/shelley-static-editor` of flora (a private repository). `BaseComponent.js`
-is byte-identical in flora, upstream Zeldman and this repository, so its components run here
-unchanged.
+`BaseComponent.js` is byte-identical in flora, upstream Zeldman and this repository, so its
+components run here unchanged.
 
-| Part | What it is |
-| --- | --- |
-| `content-editor` (the shell) | Tabs, the frame, following the frame's address, reloading it after a save with its scroll kept. |
-| `lib/form.js` | The draft of each field: a field shows its draft where it has one, so an answer from the server never changes what is being typed. Saving after 300 ms. "Saving…" and "Saved". |
-| `lib/api.js` | Writes leave one at a time, each naming the version of the file it was made from. |
-| The "changed on disk" refusal | A write over a file that changed since the screen read it is refused (412), and the screen shows the file as it is. |
-| The writer's guarantees | Written whole or not at all (a file beside the target, renamed over it). Every path stays inside the content folder. The new text is read by the site's own loader first, and refused if it would add a warning. |
-| Source and Changes tabs | The file as it is on disk; `git status` and `git diff`. |
-| "A button acts once" | A double click is one press; a button's write takes no other until it is answered. |
+- The shell: tabs, the frame, following the frame's address, reloading it after a save with its
+  scroll kept.
+- The draft of each field: a field shows its draft where it has one, so an answer from the
+  server never changes what is being typed. "Saving…" and "Saved".
+- Writes leave one at a time, each naming the version of what it was made from; a write over
+  something that changed in the meantime (a second tab) is refused, and the screen shows it as
+  it is now.
+- A button acts once: a double click is one press.
 
 ### What does not carry over
 
-- The Nav and Site tabs and the gitCMS loader (flora's menu and `_site.md`).
-- Fastify and bun: this site's server is plain `node:http`.
-- The writer's use of the `yaml` package to change one setting in place, byte for byte. Flora's
-  files are edited by hand; this site's are written by machines. Proposed: rewrite a file's front
-  matter whole with `gray-matter`, which is already a dependency, and accept one reformatting
-  diff per file the first time it is saved.
-- The 1 MB limit on an uploaded image.
-- Its tests are vitest. Proposed here: `node --test` for the writer (no new dependency) and
-  Playwright checks for the screen, as `scripts/verify.js` does.
+Its writer of files, its Source tab and its git-based Changes tab (there are no files to show),
+its Nav and Site tabs, Fastify and bun.
 
 ### What is new
 
-- **Projects**: the list in the Index's order. Moving a project up, down, under another and out
-  again writes `order` and `parent`; nobody types `2.1`. The hidden switch. A new project (its
-  slug made from its title, never one in use). `order()` in `server/content.js` stays the one
-  rule for what is a sub-project.
-- **A project's form**: title, years (and the two sorting years), tags, role, client, More
-  details, description, links to more photos. The fields and their help lines are those of
-  `.pages.yml`; the tags are its closed list, read from that file so there is one list.
-  Markdown fields are plain text boxes; no rich-text editor.
+- **Projects**: the list in the Index's order, with moving, the hidden switch, and a new project
+  (its slug made from its title, never one in use).
+- **A project's form**: title, years (and the two sorting years), types, role, for, More details,
+  description, links to more photos. The help lines are those of today's `.pages.yml`. Markdown
+  fields are plain text boxes; no rich-text editor.
 - **A project's photos**: upload, order, and per photo its description, caption and set; which
   one is the thumbnail.
-- **The pages of text**: the home page's intro and description; About and Collaborations (text,
-  picture, description, caption, footnote).
-- **Publish, Discard, Changes** as above. The flora editor never writes with git; this one does.
+- **The pages of text**: the home page's intro and description; About and Collaborations.
+- **Publish, Changes, Discard, History.**
+- **The one-off import** of today's `content/` and `images/`.
+
+### Rules the admin keeps
+
+- **It never writes anything the person did not type**: no default text, no generated
+  descriptions; an empty field stays empty (`CLAUDE.md`, "Never invent content"). The admin's own
+  labels are never on the site.
+- Types come from the closed list. A slug is lower-case words joined by hyphens. A set is a whole
+  number from 1.
+- The footnote of a page of text stays plain text: read as rich text it loses its asterisk
+  (`CLAUDE.md`, "The pages of text").
+- Dependencies: the site's stay the four it has. The admin's (`pg` for Postgres, a client for the
+  bucket, the static host's upload tool) are in a package of its own in `admin/`, installed on
+  the host only (proposed; it is a change to the rule in `CLAUDE.md` and needs the owner's yes).
 
 ## Build order
 
-Each step is shown to the owner before the next. Steps 1 to 3 run locally and change nothing
-that is live. The owner's preview page is a static copy and cannot run the editor: it is looked
-at on the owner's own machine or on the host.
+Each step is shown to the owner before the next. Steps 1 to 4 change nothing that is live. The
+admin cannot run inside the owner's preview page, which is a static copy: it is looked at on the
+owner's machine until step 5, then on the host.
 
 | Step | What | Done when |
 | --- | --- | --- |
-| 1 | The shell, the Projects list (read and reorder), a project's text fields, the live preview. Content still in this repository. | A field typed in the form shows in the frame; a file changed by hand is not written over; `dist/` holds nothing of the editor. |
-| 2 | Photos: upload, shrink, order, description, caption, set, thumbnail. The pages of text. | A phone photo uploaded in the form appears in the preview as a web copy of at most 2000px. |
-| 3 | Publish, Discard, Changes, against a test repository. | A publish from the form reaches the test repository's `main`; a conflict is refused in plain words. |
-| 4 | The split: the private repository, the second checkout, the private workflow, the image step that skips what is not published, Pages CMS pointed at the private repository, sessions' access. | The site deploys from the two repositories and is the same, file for file, as before; nothing unpublished is in `dist/`. |
-| 5 | The host: the VM, both checkouts, the key, the address, sharing with Tolomeo, following the code. | Tolomeo opens `admin.tolomeo.org`, logs in, edits, previews and publishes. |
-| 6 | Tolomeo uses it. Pages CMS stays as the fallback. `EDITING.md` is rewritten for the editor. | The owner says it has replaced Pages CMS for everyday editing. |
-| 7 | The history rewrite of the public repository (below). | A fresh clone is under 10 MB. |
+| 1 | The schema, the import, the export. The build's content folder as a setting. | Today's content imported and exported again builds a `dist/` that is the same, file for file, as the build from today's files. `npm run verify` passes on it. |
+| 2 | The admin: the shell, Projects (list, add, move, hide), a project's text fields, the pages of text, the live preview. | A field typed, a project added and a project moved each show in the frame; a second tab cannot write over the first; `dist/` holds nothing of the admin. |
+| 3 | Photos: upload, shrink, order, description, caption, set, thumbnail; the bucket. | A phone photo uploaded in the form is in the preview as a web copy of at most 2000px, and in the bucket. |
+| 4 | Publish, Changes, Discard, History; the upload to the static host, at a test address. | A Publish from the form is on the test address in under a minute; a broken link is refused; an older snapshot can be brought back. The test address answers like today's site (404, slashes, cache lifetimes). |
+| 5 | The host: the VM, Postgres, the keys, `admin.tolomeo.org`, sharing with Tolomeo, following `main`, the nightly dump. `npm run content` and CI on the pack. | Tolomeo logs in, edits, previews and publishes to the test address. The host is rebuilt once on a fresh machine from the repository, a dump and the bucket. |
+| 6 | The cutover (below). | `tolomeo.org` is served by the static host and published from the admin; GitHub Pages and Pages CMS are off. |
+| 7 | The history rewrite of this repository (below). | A fresh clone is under 10 MB. |
 
-Before any step goes to `main`: `npm run verify`, and `CLAUDE.md` brought in line (its "Stack",
-"Commands" and "Rules" say "No server in production" and "Anything Tolomeo edits must be
-editable alone in Pages CMS"; both are reworded when step 5 is live, not before).
+Before any step goes to `main`: `npm run verify`, and `CLAUDE.md` brought in line. Its "Stack",
+"Commands" and "Rules" say that content is Markdown in `content/`, that Pages CMS edits it, that
+GitHub Actions deploys, and that "Anything Tolomeo edits must be editable alone in Pages CMS";
+they are reworded at step 6, not before. "No server in production" stays true of the public
+site.
+
+## The cutover
+
+1. Tolomeo stops editing in Pages CMS. The import runs once more on the content as it then is.
+2. A Publish from the admin; the test address is compared with the live site, page for page.
+3. The domain's DNS is pointed at the static host (and moved to its provider first, if that is
+   Cloudflare: every record carried, mail checked).
+4. GitHub Pages is turned off. The Action keeps its checks on branches and loses its deploy and
+   its image steps.
+5. `content/`, `images/` and `.pages.yml` leave this repository (they are in the database, the
+   bucket and every published pack). The checks of `.pages.yml` are replaced by checks of the
+   admin's fields, as strict. `EDITING.md` is rewritten for the admin.
+
+Until step 3 everything can be undone by doing nothing: the old site keeps running from `main`.
 
 ## The history rewrite
 
 Last, and only on the owner's explicit word at that moment: it ends in a forced push to `main`.
 
-- With `git filter-repo`, on fresh clones: one pass keeps only `content/` and `images/` and
-  becomes the private repository, history intact; the other removes them and becomes the public
-  history. A full mirror of the old repository is kept first.
+- With `git filter-repo` on a fresh clone, after a full mirror of the old repository has been
+  kept (it holds the content's whole history, which the database does not).
 - What it buys: the history is 80.6 MB (159 commits on 6 Dec 2026). Without `images/` and
-  `content/` about 9 MB are left; without `design/` too (6.9 MB of superseded mock-ups and
-  reference pictures, still in the tree and still named by `BRIEF.md`) under 3 MB.
-- What it costs: every commit hash changes. Clones and branches made before it cannot be pulled
-  forward; they are cloned again or made again. On 6 Dec 2026 that was cheap: four branches, no
-  tags, no forks, no open pull requests. It needs a moment when no session has unmerged work.
-- `CLAUDE.md` cites four commits by hash (2841252, 8655739, a2c939a, 25820e2). They are replaced
-  from the old-to-new map the tool writes, so "look it up in the commits" keeps working.
-- GitHub keeps the old objects for some time. A fresh clone is small at once; making the old
-  unpublished material unreachable as well takes a request to GitHub Support.
+  `content/` about 9 MB are left; without `design/` too (6.9 MB of superseded mock-ups, still
+  named by `BRIEF.md`) under 3 MB.
+- What it costs: every commit hash changes; clones and branches made before it are made again.
+  `CLAUDE.md` cites commits by hash, which are replaced from the old-to-new map the tool writes.
+- GitHub keeps the old objects for some time; making them unreachable takes a request to GitHub
+  Support.
 
 ## Workshops
 
@@ -277,66 +370,55 @@ Tolomeo's request, passed on by the owner on 6 Dec 2026: "workshops (like more p
 that I produced, and more importantly, upcoming ones where ppl can register), tho maybe that can
 just be a link to an external site for upcoming".
 
-It does not change the plan. It is three things:
-
-- **Past workshops** are projects. Three carry the tag `workshop` today, and the home page's
-  filter lists them. More of them are more projects.
-- **Upcoming workshops, listed on the site** are content with a date and a link. A static site
-  does not know today's date, so a daily rebuild would be needed for "upcoming" to become
-  "past". No design exists for such a list (a workshops section was in the first plan and was
-  dropped: `BUILD-PLAN-RESPONSE.md`, §9.3 and finding E), so this needs a design first. Today the
-  home page's intro links "upcoming workshops" to an external page.
-- **Registration** is not content. It is names and addresses that visitors write, with places,
-  confirmation mail, spam and data-protection duties. Proposed: an external registration service,
-  linked from the site, which is Tolomeo's own fallback. It never goes in a repository.
-
-The rule: what Tolomeo writes is documents, in files. What visitors write goes to a database or
-to someone else's service.
+- **Past workshops** are projects, as now (three carry the type `workshop`).
+- **Upcoming workshops listed on the site** become easy to store (a table with a date) and to
+  keep current (the host has a clock and can publish each night). They still need a design: none
+  exists, and a workshops section was dropped from the first build (`BUILD-PLAN-RESPONSE.md`,
+  §9 question 3 and finding E).
+- **Registration** is still a different thing: names and addresses written by visitors, through
+  a door open to the whole internet, with confirmation mail, spam and data-protection duties. A
+  database makes it possible later; proposed is an external service, linked from the site.
 
 ## Risks and guards
 
 | Risk | Guard |
 | --- | --- |
-| The host is one VM on one person's subscription. | Drafts are pushed to `draft`; the host can be rebuilt from the two repositories. Pages CMS is the fallback. The host can be replaced by any machine that runs Node. |
-| The editor has no login of its own. | The VM is never shared publicly. A login of its own before the host is ever exposed any other way. |
-| A key on the host. | It writes to the content repository only. |
-| Git shows through: a publish that does not merge. | Publish refuses and says so; it never forces. Code sessions leave `content/` alone unless asked. |
-| The preview and the build disagree. | The host pulls the code before every Publish; the build is still the one that makes the site. |
-| A slow or sleeping host. | Not verified for exe.dev; see below. |
-| The editor grows without end. | Fields and their help lines come from `.pages.yml`; nothing is added that Pages CMS does not also have, unless the owner asks. |
+| The host holds the only copy of unpublished work. | Nightly dumps and every snapshot in the bucket; the rebuild rehearsed (step 5). |
+| No second way to edit once Pages CMS is off. | The site stays up without the host. The host can be rebuilt in about an hour. An emergency fix is possible by hand: a published pack is ordinary files that build with `npm run build`. |
+| The host is one VM on one person's subscription. | Nothing on it is the only copy for more than a day. Settings, not code, tie it to its provider. |
+| A broken `main` reaches the site through the host. | As today: checks run on branches before a merge. A build that fails uploads nothing. |
+| Keys on the host. | Each limited to one thing: this database, this bucket, uploads to this site. |
+| Moving the domain's DNS breaks mail. | Every record carried over and checked before the name servers change; the owner of the domain does it, not a session. |
+| The preview and the published site differ. | One builder, one checkout, the same data layer for both; the host is on `main` before every Publish. |
+| "Our own WordPress": it grows without end. | One kind of user, today's fields, no themes, plug-ins or rich text. A new field is the owner's decision. |
 
 ## Considered and dropped
 
-- **A database-backed admin that publishes to the static site** (the first recommendation of
-  4 Dec, withdrawn the same day). It makes a second source of truth: history, undo, backup and
-  restore have to be built and run; code sessions and `npm run verify` lose the content; Pages CMS
-  stops being a fallback; and it still needs a host. Its one gain, photos out of git, can be had
-  with files (a bucket and a manifest). **It becomes right if** several people edit at once,
-  hundreds of entries need searching, or registration is built in-house and wanted in the same
-  admin. Then: SQLite with continuous backup to a bucket, or a managed Postgres, on a proper host,
-  with the same publish to static.
-- **One live server** that renders the public site per request. Instant publishing, but the site
-  is down when the server is, and it leaves GitHub Pages.
-- **Serverless** (Workers, D1, R2). Nothing to keep alive, but `sharp` does not run there and
-  Nunjucks cannot compile templates there, so the image and render steps would be rebuilt.
-- **A hosted CMS.** Another product to depend on; flora moved from one back to files.
-- **A spreadsheet.** Photos, captions and sets do not fit in rows, and the photos would still
-  need a home.
-- **GitHub Pages hosting the editor.** It serves static files only: no Node, no database.
+- **Content as files in a second, private repository** (the plan of 6 Dec). Dropped by the
+  owner on 30 Dec; see "Why".
+- **A hosted or ready-made headless CMS.** A database behind someone else's admin: no Zeldman, a
+  generic editing screen again, and the preview of the real site still to be built.
+- **SQLite in place of Postgres.** One file and nothing to run, enough for one editor. The owner
+  chose Postgres; the cost is one service to keep up and dump, and it leaves the door open to a
+  managed database.
+- **One live server** that renders the public site per request. The site would be down whenever
+  the server is.
+- **Serverless** for the admin. `sharp` does not run there and Nunjucks cannot compile templates
+  there.
+- **A spreadsheet.** The owner, 4 Dec.
 
 ## Open questions for the owner
 
-1. **The image step skipping what is not published**: yes? (Needed for step 4.)
-2. **The rewrite**: `images/` only, or `content/` too (recommended: both, their history moves to
-   the private repository), and `design/` as well?
-3. **exe.dev**: does a VM stay awake, may it be shared with someone outside the owner's team,
-   and is the subscription the right place for Tolomeo's editor in the long run?
-4. **The private repository**: its name, and that it is in Tolomeo's account.
-5. **Workshops**: a list on the site (then a design, a date field, a daily rebuild), or the link
-   that is there today?
-6. **Publishing everything together** in the first version: enough?
-7. **This file names flora's branch and a few of its file names**, and flora is private while
-   this repository is public: keep, or take out?
+1. **The static host.** Cloudflare, with the domain's DNS moved there? Who holds the domain, and
+   does mail run on it? Or a host that leaves the DNS alone, or the thin Action onto GitHub Pages?
+2. **The admin's host.** The exe.dev VM with Postgres on it for the first try?
+3. **Whose accounts** the static host and the bucket are in: the owner's or Tolomeo's.
+4. **Who builds on Publish**: the host (seconds, it holds an upload key) or GitHub's Action (a
+   minute or two, no key on the host)?
+5. **The admin's own dependencies** in a package of its own: yes?
+6. **No fallback editor** once Pages CMS is off: accepted?
+7. **The history rewrite**: still wanted, and `design/` with it?
+8. **Workshops**: a list on the site (then a design first), or the link that is there today?
 
 ## Measurements
 
@@ -345,31 +427,37 @@ In one cloud container, headless, 4 to 6 Dec 2026.
 | What | Figure |
 | --- | --- |
 | Content text | 248 KB: 31 project files (29 published) and 3 pages |
-| Photos in the tree | 165 files, 57 MB; none over 2000px |
-| Built site | 99 MB; `dist/images` 97 MB in 859 files; HTML 0.71 MB in 36 files |
+| Photos | 165 files, 57 MB; none over 2000px |
+| Built site | 99 MB; `dist/images` 97 MB in 859 files (about five a photo); 34 pages, 0.71 MB of HTML |
 | Build | 31 s cold (165 photos processed); 2.1 s with the photos cached |
 | Dev server, one page, warm | 0.13 to 0.18 s (the first request 0.39 s) |
-| History, 159 commits | 80.6 MB packed: `images/` 71.2 MB in 222 blobs, `design/` 6.9 MB, everything else about 1.5 MB (`content/` 0.1 MB) |
-| On the remote | 4 branches, no tags, no forks, no open pull requests |
-| `BaseComponent.js` | identical (312 lines) in flora's editor branch, upstream Zeldman and this repository |
-| The flora editor's parts that carry over | `lib/form.js` 295 lines, `lib/api.js` 82, the shell's class 160, `write.js` 536 (in part) |
+| History, 159 commits | 80.6 MB packed: `images/` 71.2 MB, `design/` 6.9 MB, everything else about 1.5 MB |
+| `scripts/verify.js` | 8,592 lines (30 Dec); reads `content/` and `images/` directly in about ten places |
+| `BaseComponent.js` | identical (312 lines) in flora's editor, upstream Zeldman and this repository |
 
 ## Not verified
 
-- Anything about exe.dev beyond what a search returned of its documentation: custom domains by
-  CNAME with their own certificate, a proxy that is private until shared, sharing with named
-  people. Whether a VM sleeps, and what the owner's plan allows, were not checked.
-- Whether Pages CMS can store media outside the repository, or has any preview: its site could
-  not be reached from the container. The plan depends on neither.
+- Every figure about a provider is from search-result summaries of its documentation on 30 Dec
+  2026; the pages themselves could not be opened from the container. Cloudflare: the limits, the
+  free storage, that an apex domain needs its DNS there, that Workers static assets is the
+  recommended product. exe.dev: that a site is private until shared, that sharing by e-mail
+  invites someone without an account, custom domains by CNAME. To be read first-hand before
+  step 4 and step 5.
+- Not found at all: whether an exe.dev VM is ever stopped when idle, what the owner's plan costs
+  and includes, whether its proxy tells the admin who is logged in (needed for "who published"),
+  and whether the static host's upload sends only the files that changed (it decides how long a
+  Publish with no new photos takes).
+- That Postgres, the import and the export behave as described: nothing of this plan has been
+  run.
 - That a session may force-push `main`: not tried.
-- GitHub's limits are as its documentation gave them on 4 to 6 Dec 2026: Pages serves static
-  files only; a site and a repository of about 1 GB; Pages from a private repository needs a paid
-  plan; 100 MB a file.
-- Nothing was run outside headless Chromium and Node in the container.
 
 ## Sources
 
+- Cloudflare, limits of static assets and Pages: https://developers.cloudflare.com/workers/platform/limits and https://developers.cloudflare.com/pages/platform/limits
+- Cloudflare, Workers static assets and moving from Pages: https://developers.cloudflare.com/workers/static-assets and https://developers.cloudflare.com/workers/static-assets/migrate-from-pages/
+- Cloudflare, custom domains on Pages: https://developers.cloudflare.com/pages/platform/custom-domains/
+- Cloudflare R2, pricing: https://developers.cloudflare.com/r2/pricing
+- Neon, plans (a managed Postgres with a free plan): https://neon.com/docs/introduction/plans
+- exe.dev, sharing: https://exe.dev/docs/sharing
+- exe.dev, billing: https://exe.dev/docs/billing/overview
 - GitHub Pages limits: https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits
-- GitHub's plans: https://docs.github.com/en/get-started/learning-about-github/githubs-plans
-- exe.dev, custom domains: https://exe.dev/docs/cnames
-- exe.dev, the proxy: https://exe.dev/docs/proxy
