@@ -207,15 +207,16 @@ html.gallery-open {
 
 html.gallery-gutter {
   scrollbar-gutter: stable;
+  background: #303030;
 }
 
 .pswp {
-  --pswp-bg: var(--ground);
-  --pswp-placeholder-bg: var(--ground);
+  --pswp-bg: #000;
+  --pswp-placeholder-bg: #222;
   --pswp-root-z-index: 10;
-  --pswp-preloader-color: var(--thumb);
-  --pswp-preloader-color-secondary: var(--link);
-  --pswp-error-text-color: var(--caption);
+  --pswp-preloader-color: rgb(242 242 242 / 0.3);
+  --pswp-preloader-color-secondary: var(--ground);
+  --pswp-error-text-color: var(--ground);
 }
 
 .pswp__button {
@@ -237,7 +238,7 @@ html.gallery-gutter {
 }
 
 .pswp__button:focus-visible svg {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--ground);
   outline-offset: 6px;
 }
 
@@ -268,7 +269,7 @@ html.gallery-gutter {
   width: 44px;
   height: 44px;
   margin: 0;
-  color: var(--link);
+  color: var(--ground);
 }
 
 .pswp__button--close svg {
@@ -303,7 +304,7 @@ html.gallery-gutter {
     width: 44px;
     height: 44px;
     margin-top: -22px;
-    color: var(--link);
+    color: var(--ground);
   }
 
   .pswp.gallery .pswp__button--arrow--prev {
@@ -366,50 +367,6 @@ html.gallery-gutter {
   }
 }
 
-.gallery-under {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: var(--gallery-under, auto);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 0 24px;
-  pointer-events: none !important;
-}
-
-.gallery-measure {
-  position: absolute;
-  top: 0;
-  left: -10000px;
-  max-width: min(560px, calc(100vw - 48px));
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.gallery-under[hidden],
-.gallery-under .gallery-caption[hidden] {
-  display: none;
-}
-
-.gallery-under .dots {
-  align-self: stretch;
-  margin-top: 4px;
-  pointer-events: auto;
-}
-
-.gallery-under .gallery-caption {
-  margin-top: 12px;
-}
-
-.gallery-under .dots + .gallery-caption {
-  margin-top: 14px;
-}
-
-.gallery--larger .gallery-under {
-  visibility: hidden;
-}
-
 .pswp:not(.pswp--ui-visible) .pswp__hide-on-close,
 .pswp:not(.pswp--ui-visible) .pswp__hide-on-close * {
   pointer-events: none !important;
@@ -419,17 +376,6 @@ html.gallery-gutter {
   .pswp .pswp__hide-on-close {
     transition: none;
   }
-}
-
-.gallery-caption {
-  max-width: min(560px, calc(100vw - 48px));
-  margin: 0;
-  color: var(--caption);
-  font-size: 14.5px;
-  line-height: 17.5px;
-  text-align: center;
-  text-wrap: balance;
-  pointer-events: auto;
 }
 
 .dots {
@@ -472,21 +418,6 @@ html.gallery-gutter {
 .dot:focus-visible::before {
   outline: 2px solid var(--link);
   outline-offset: 3px;
-}
-
-@media (min-width: 900px) {
-  .gallery-under .dots {
-    margin-top: 1px;
-  }
-
-  .gallery-under .dots + .gallery-caption {
-    margin-top: 1px;
-  }
-
-  .gallery-caption {
-    font-size: 11.5px;
-    line-height: 13.5px;
-  }
 }
 
 .site-head {

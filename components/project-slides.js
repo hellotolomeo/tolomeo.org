@@ -8,7 +8,8 @@ import BaseComponent from '../client/lib/BaseComponent.js';
  * them), a swipe on the photo (touch) and the left / right arrow keys move
  * through them; the chevron that leads nowhere is not printed, so the first
  * photo has no "previous" and the last no "next". The next photo is loaded
- * ahead. A click on the photo opens it in
+ * ahead. A click on the photo's left third steps back and on its right third
+ * on; a click on its middle third opens it in
  * the full view (client/gallery.js), which steps through the set and moves
  * this one with it (goTo()).
  * Until this class is defined (JavaScript off, or the script still loading)
@@ -56,7 +57,25 @@ class ProjectSlides extends BaseComponent {
             return;
         }
         const action = e.target.closest('[data-action]')?.dataset.action;
-        if (action) this.go(action === 'prev' ? -1 : 1, pointer);
+        if (action) {
+            this.go(action === 'prev' ? -1 : 1, pointer);
+            return;
+        }
+        // The photo's thirds (6 Dec 2026, the owner: "the hit area of the arrows is supposed to be 1/3 width
+        // on the right (full height) for next, 1/3 on the left (full height) for previous, and the center
+        // 1/3 for lightbox mode"): a plain click or tap on the photo's left third steps back and on its
+        // right third on, over its whole height, where there is a photo to step to. The middle third, and
+        // a side third that leads nowhere (the first photo's left, the last photo's right), is left to the
+        // full view, which opens nothing for a click it finds prevented.
+        const frame = e.target.closest('.frame');
+        if (!frame || !pointer || e.button || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        const { left, width } = frame.getBoundingClientRect();
+        const at = (e.clientX - left) / width;
+        const step = at < 1 / 3 ? -1 : at > 2 / 3 ? 1 : 0;
+        const to = this.state.index + step;
+        if (!step || to < 0 || to >= this.state.images.length) return;
+        e.preventDefault();
+        this.go(step, true);
     }
 
     // The dots from the keyboard: left / right the photo before and after, Home and End the first and

@@ -1,7 +1,9 @@
 // The full view of a picture: one click (or tap) on a project photo (`project-slides .frame`) or on a
 // picture marked `data-zoom` opens it over the page, filling the browser's window (never the whole
-// screen) on a see-through ground, the picture as large as the window allows less a margin, its caption
-// under it; in a set of several photos it steps through the set (the picture's left and right thirds,
+// screen) on a dark see-through ground, the picture alone, as large as the window allows less a margin
+// and never above its file's own pixels (6 Dec 2026, the owner: no dots, no captions, an "X" and arrows
+// in a slightly off-white, "try the dark semi-transparent background"); in a set of several photos it
+// steps through the set (the picture's left and right thirds,
 // its arrows, the left / right keys, a swipe) and the page's set follows, so closing lands on the photo last seen. It is
 // PhotoSwipe's core (lib/vendor/photoswipe.min.js, its stylesheet beside it), fetched the first time
 // the pointer comes onto a picture or presses it; until then nothing here runs but the listeners, and
@@ -16,13 +18,13 @@ const HELD = new Set(['PageUp', 'PageDown', 'Home', 'End', ' ']);
 // of genie kinda way. is that better than just popping it up?"): the site's 0.2s. 0 pops it up and away;
 // PhotoSwipe also pops at 50 or less. Under prefers-reduced-motion it pops.
 const FADE = 200;
-// The opacity of the full view's ground, the page's ground colour (2 Dec 2026, the owner: "let's also make
-// the white background semi-transparent"): the page shows faintly behind it.
-const GROUND = 0.9;
+// The opacity of the full view's ground, black (6 Dec 2026, the owner: "try the dark semi-transparent
+// background", after a reference that runs PhotoSwipe's own black at 0.8): the page shows faintly behind
+// it. Until then it was the page's ground colour at 0.9.
+const GROUND = 0.8;
 // The room kept round the picture (2 Dec 2026, the owner: "with making it less fullscreen, should we revert
 // to how it was before we went fullscreen?"): MARGIN px on every side from WIDE px, above and below only
-// in a narrower window (the page's own photo is already the page less 24px a side there); a caption is
-// CAPTION_GAP px under the picture. From WIDE px the arrows are at the window's left and right edges, outside
+// in a narrower window (the page's own photo is already the page less 24px a side there). From WIDE px the arrows are at the window's left and right edges, outside
 // the picture (3 Dec 2026, the owner: "maybe the arrows go inside the image when it's on the project detail
 // page and out of the image when it's on the image detail page (lightbox)"), so there the picture keeps
 // SIDE px from those edges (a 44px button and 12px of air), a picture alone as well, so every picture
@@ -30,7 +32,6 @@ const GROUND = 0.9;
 const MARGIN = 24;
 const SIDE = 56;
 const WIDE = 900;
-const CAPTION_GAP = 12;
 let loading = null;
 let busy = false;
 
@@ -53,8 +54,7 @@ function load() {
 
 const spaced = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
 
-// What the full view needs of a picture on the page: its files, its size, its description and its
-// caption (the page's own HTML, as the server wrote it).
+// What the full view needs of a picture on the page: its files, its size and its description.
 function item(frame) {
     const img = frame.querySelector('img');
     const caption = frame.closest('figure, .slide')?.querySelector('figcaption, .caption');
@@ -70,38 +70,10 @@ function item(frame) {
         // The file the page already shows: the full view fades in with it (PhotoSwipe waits for it to be
         // decoded) and shows it, stretched, until the sharper file has loaded.
         msrc: img.complete && img.naturalWidth ? img.currentSrc : undefined,
-        caption: caption ? caption.innerHTML : '',
-        // The dialog is named in the owner's words: the picture's description, or else its caption.
+        // The dialog is named in the owner's words: the picture's description, or else its caption
+        // (which the view itself does not show).
         name: img.alt || spaced(caption?.textContent),
     };
-}
-
-// The dots: one per photo, the current one marked; one tab stop, the arrow keys, Home and End move
-// along them. The same drawing and names as the dots under a photo on the page (3 Dec 2026, the owner:
-// "yes the dots were there and i already said put them back"; they were in the view until 2 Dec, when
-// "let's take the dots off the image detail view" took them out).
-function dots(count, names, go) {
-    const row = document.createElement('div');
-    row.className = 'dots';
-    for (let i = 0; i < count; i++) {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'dot';
-        dot.setAttribute('aria-label', `Image ${i + 1} of ${count}: ${names[i]}`);
-        dot.addEventListener('click', () => go(i));
-        row.append(dot);
-    }
-    return row;
-}
-
-function mark(row, index) {
-    const had = row.contains(document.activeElement);
-    [...row.children].forEach((dot, i) => {
-        dot.tabIndex = i === index ? 0 : -1;
-        if (i === index) dot.setAttribute('aria-current', 'true');
-        else dot.removeAttribute('aria-current');
-    });
-    if (had) row.children[index]?.focus();
 }
 
 async function show(frame) {
@@ -115,34 +87,6 @@ async function show(frame) {
     const frames = set ? [...set.querySelectorAll('.frame')] : [frame];
     const items = frames.map(item);
     const fadeFor = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FADE;
-    const several = items.length > 1;
-    let under = null;
-    let row = null;
-    let text = null;
-    // An unseen copy of the caption, in the view's own type and width, measures the room each caption
-    // takes under its picture; it goes when the view does. In a set of several photos the dots come
-    // first, as under the page's photo at that width: from WIDE px 1px under the picture, a 24px row and
-    // the caption 1px under it; below, 4px, the row and 14px; a photo alone has its caption CAPTION_GAP
-    // under it.
-    const probe = document.createElement('p');
-    probe.className = 'gallery-caption gallery-measure';
-    probe.setAttribute('aria-hidden', 'true');
-    document.body.append(probe);
-    const heights = new Map();
-    const wideNow = matchMedia(`(min-width: ${WIDE}px)`);
-    const captionRoom = (index, width) => {
-        const data = items[index];
-        const wide = wideNow.matches;
-        const row = several ? (wide ? 1 : 4) + 24 : 0;
-        if (!data?.caption) return row;
-        const key = `${index}:${width}`;
-        if (!heights.has(key)) {
-            probe.innerHTML = data.caption;
-            heights.set(key, probe.getBoundingClientRect().height);
-        }
-        return row + (several ? (wide ? 1 : 14) : CAPTION_GAP) + heights.get(key);
-    };
-
     const pswp = new PhotoSwipe({
         dataSource: items,
         index: Math.max(0, frames.indexOf(frame)),
@@ -168,12 +112,11 @@ async function show(frame) {
         imageClickAction: (point, e) => clicked(point, e),
         bgClickAction: 'close',
         doubleTapAction: false,
-        // A tap on the picture on a touch screen shows the controls when they have faded and hides them
-        // when they show (PhotoSwipe's own toggle, kept in step with the fade below).
-        // The margin, and under the picture the room its caption takes.
-        paddingFn: (viewport, data, index) => {
+        // A tap on the picture on a touch screen hides the controls and the next shows them (PhotoSwipe's
+        // own toggle). The margin round the picture.
+        paddingFn: (viewport) => {
             const side = viewport.x >= WIDE ? SIDE : 0;
-            return { top: MARGIN, left: side, right: side, bottom: MARGIN + captionRoom(index, viewport.x) };
+            return { top: MARGIN, left: side, right: side, bottom: MARGIN };
         },
     });
 
@@ -201,7 +144,7 @@ async function show(frame) {
     });
     // Ctrl with the wheel (a trackpad's pinch) zooms nothing; PhotoSwipe already keeps it from the page.
     pswp.on('wheel', (e) => { if (e.originalEvent.ctrlKey) e.preventDefault(); });
-    // While a pinch has the picture larger than at rest its caption is hidden and there are no thirds: the
+    // While a pinch has the picture larger than at rest there are no thirds and no arrows: the
     // root is `gallery--larger` (PhotoSwipe's own `pswp--zoomed-in` needs a second level).
     const isLarger = () => {
         const slide = pswp.currSlide;
@@ -215,9 +158,9 @@ async function show(frame) {
     pswp.on('zoomPanUpdate', larger);
     pswp.on('change', larger);
 
-    // The picture's box on screen, and from it the caption's place (CAPTION_GAP under the picture at rest)
-    // and the chevrons' (on the picture's left and right edges, in the middle of its height), as custom
-    // properties on the root that client/site.css places them by.
+    // The picture's box on screen, and from it the chevrons' place below WIDE px (on the picture's left
+    // and right edges, in the middle of its height), as custom properties on the root that
+    // client/site.css places them by.
     const box = () => {
         const slide = pswp.currSlide;
         const at = slide?.container?.getBoundingClientRect();
@@ -233,13 +176,12 @@ async function show(frame) {
         root.style.setProperty('--gallery-left', `${b.left}px`);
         root.style.setProperty('--gallery-right', `${b.right}px`);
         root.style.setProperty('--gallery-middle', `${(b.top + b.bottom) / 2}px`);
-        root.style.setProperty('--gallery-under', `${b.bottom}px`);
     };
 
     // The thirds (2 Dec 2026, the owner: "let's widen the arrow hit areas to like 1/3 of the image"), where
     // the device can hover: the picture's left third steps back, its right third on, each with the pointer
     // while it is pointed at, and below WIDE px its chevron on the picture's edge (from WIDE px the arrows
-    // stand at the window's edges with the other controls, in --link like the cross). The middle, and a side
+    // stand at the window's edges with the close cross, in the same off-white). The middle, and a side
     // with nothing to step to, does nothing (3 Dec 2026, the owner: "sometimes, not always, clicking in the
     // middle of a lightbox image zooms / fullscreens it. can we turn that off?"; since 2 Dec it had shown the
     // picture at one file pixel per screen pixel where the file had more than were shown). No thirds while a
@@ -268,46 +210,6 @@ async function show(frame) {
         else if (third === 'next') pswp.next();
     };
 
-    // Under the picture at rest: the dots, in a set of several photos, then the caption.
-    const place = () => {
-        const data = items[pswp.currIndex];
-        if (!under || !data) return;
-        text.innerHTML = data.caption;
-        text.hidden = !data.caption;
-        under.hidden = !data.caption && !row;
-        if (row) mark(row, pswp.currIndex);
-        lay();
-    };
-
-    pswp.on('uiRegister', () => {
-        pswp.ui.registerElement({
-            name: 'under',
-            className: 'gallery-under',
-            appendTo: 'root',
-            onInit: (el) => {
-                if (several) {
-                    row = dots(items.length, items.map(d => d.alt), (i) => pswp.goTo(i));
-                    el.append(row);
-                }
-                text = document.createElement('p');
-                text.className = 'gallery-caption';
-                el.append(text);
-                under = el;
-            },
-        });
-    });
-
-    // The dots' own keys: Home and End go to the first and the last photo; left and right are the
-    // full view's own (the previous and the next photo), and focus stays on the current dot.
-    pswp.on('keydown', (e) => {
-        const key = e.originalEvent;
-        if (!row || !row.contains(key.target)) return;
-        if (key.key === 'Home' || key.key === 'End') {
-            e.preventDefault();
-            pswp.goTo(key.key === 'Home' ? 0 : items.length - 1);
-        }
-    });
-
     const name = () => {
         const data = items[pswp.currIndex];
         if (data?.name) pswp.element.setAttribute('aria-label', data.name);
@@ -315,7 +217,6 @@ async function show(frame) {
     };
     pswp.on('change', () => {
         name();
-        place();
         // The page's set follows, so that the page shows the photo last seen when the full view closes.
         if (set && typeof set.goTo === 'function') set.goTo(pswp.currIndex);
         // Now that the page shows this photo, its size floor is its own box: where that changes the size
@@ -352,7 +253,7 @@ async function show(frame) {
         cancelAnimationFrame(tick);
     });
 
-    // The controls (the close button, the arrows, the dots and the caption: PhotoSwipe's `.pswp__hide-on-
+    // The controls (the close button and the arrows: PhotoSwipe's `.pswp__hide-on-
     // close` elements) show for as long as the view is open, as before fullscreen (3 Dec 2026, the owner:
     // "no it can go back to what it was"; from 2 Dec they faded after 3 seconds without interaction). On a
     // touch screen a tap on the picture hides and shows them, PhotoSwipe's own tap. The pointer's last place
@@ -388,7 +289,6 @@ async function show(frame) {
         }
         if (!HELD.has(e.key)) return;
         if (e.key === ' ' && e.target.closest?.('button')) return;
-        if ((e.key === 'Home' || e.key === 'End') && row?.contains(e.target)) return;
         e.preventDefault();
     };
     window.addEventListener('keydown', hold, true);
@@ -406,7 +306,6 @@ async function show(frame) {
     pswp.on('destroy', () => {
         window.removeEventListener('keydown', hold, true);
         html.classList.remove('gallery-open', 'gallery-gutter');
-        probe.remove();
         if (!html.classList.length) html.removeAttribute('class');
         // What had keyboard focus gets it back. As a rule nothing had (a click on a picture takes it
         // from whatever had it), and then the Tab key should go on from the picture the page now
@@ -426,7 +325,7 @@ async function show(frame) {
     pswp.init();
     pswp.element.setAttribute('aria-modal', 'true');
     name();
-    place();
+    lay();
 }
 
 // PhotoSwipe is fetched ahead as soon as the pointer comes onto a picture, or presses it.
